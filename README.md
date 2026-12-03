@@ -1,8 +1,21 @@
 # fnOS Personal Site
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-zht.ts.net-blue?style=for-the-badge&logo=tailscale)](https://zht.tail004eb5.ts.net/)
+![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)
+
 一个运行在飞牛 NAS 上的个人主页 + 邮箱验证码认证 + 管理员专属 AI 聊天系统。
 纯 Python 标准库实现 HTTP 服务，前端为原生 HTML/CSS/JS，零前端构建步骤。
 通过 Tailscale Funnel 安全暴露到公网，无需公网 IP、无需端口映射。
+
+## 在线访问
+
+**https://zht.tail004eb5.ts.net/** — 通过 Tailscale Funnel 对外提供，公网可直接打开，无需加入 Tailscale 网络。
+
+| 桌面端 | 移动端 |
+| :---: | :---: |
+| ![首页桌面端](docs/images/home-desktop.png) | ![首页移动端](docs/images/home-mobile.png) |
+
+页面为深色主题、响应式布局，包含关于 / 技能 / 项目 / 经历 / 联系等分区，以及登录注册与管理入口。
 
 ## 架构
 
