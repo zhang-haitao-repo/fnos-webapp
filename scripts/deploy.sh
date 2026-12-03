@@ -3,13 +3,14 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PID="$(pgrep -f '^/usr/bin/python3 /vol1/webapp/app.py' | head -1 || true)"
+ENTRY="$ROOT/backend/server.py"
+PID="$(pgrep -f "^/usr/bin/python3 $ENTRY" | head -1 || true)"
 
 if [ -n "${PID:-}" ]; then
   echo "停止旧进程 PID=$PID"
   kill "$PID"
   for _ in $(seq 1 20); do
-    pgrep -f '^/usr/bin/python3 /vol1/webapp/app.py' >/dev/null || break
+    pgrep -f "^/usr/bin/python3 $ENTRY" >/dev/null || break
     sleep 0.5
   done
 fi
@@ -21,7 +22,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled fn-webapp.servic
   sleep 3
 else
   cd "$ROOT"
-  nohup /usr/bin/python3 "$ROOT/app.py" >>"$ROOT/logs/manual.log" 2>&1 &
+  nohup /usr/bin/python3 "$ENTRY" >>"$ROOT/logs/manual.log" 2>&1 &
 fi
 
 curl -fsS -o /dev/null -w '健康检查 HTTP %{http_code}\n' http://127.0.0.1:8080/

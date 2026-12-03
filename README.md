@@ -8,9 +8,8 @@
 
 ```
 webapp/
-├── app.py                  # 入口启动器（systemd / Funnel 固定指向此文件 + 8080 端口）
 ├── backend/                # 后端
-│   ├── server.py           # HTTP 服务、路由、认证、权限、管理 API
+│   ├── server.py           # 服务入口 + HTTP 路由、认证、权限、管理 API
 │   ├── ai_worker.py        # AI 聊天 worker（调用 codebuddy-agent-sdk）
 │   └── applog.py           # 日志模块（按天滚动）
 ├── frontend/               # 前端（纯静态）
@@ -53,7 +52,7 @@ AI 聊天强制使用限免模型 `hy4flash-free`，工具调用完全禁用（`
 ```bash
 cp config/config.example.json config/config.json
 # 编辑 config/config.json，填入 SMTP 与管理员邮箱
-python3 app.py
+python3 backend/server.py
 ```
 
 访问 http://127.0.0.1:8080/
@@ -65,16 +64,19 @@ systemd 服务示例（`/etc/systemd/system/fn-webapp.service`）：
 ```ini
 [Unit]
 Description=fnOS personal site with auth
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
 User=zht
 Group=Users
 WorkingDirectory=/vol1/webapp
-ExecStart=/usr/bin/python3 /vol1/webapp/app.py
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /vol1/webapp/backend/server.py
 Restart=always
 RestartSec=3
+UMask=0027
 
 [Install]
 WantedBy=multi-user.target
