@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>zht — Personal Space</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="bg-glow"></div>
+<div class="grid-bg"></div>
+
+<nav>
+  <div class="nav-in">
+    <a href="#" class="logo">zht<span>.</span>space</a>
+    <div class="links">
+      <a href="#about">关于</a><a href="#skills">技能</a><a href="#projects">项目</a><a href="#experience">经历</a><a href="#contact">联系</a>
+    </div>
+    <div class="nav-actions" id="nav-auth">
+      <button class="btn" onclick="openAuth('login')">登录</button>
+      <button class="btn btn-primary" onclick="openAuth('reg')">注册</button>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="hero-in">
+    <div class="badge"><span class="dot"></span> 系统在线 · 部署于飞牛 NAS</div>
+    <h1>你好，我是 <span class="g">zht</span><br>一个热爱折腾的人</h1>
+    <div class="typed" id="typed"></div>
+    <p>专注于构建优雅的数字体验，喜欢把想法变成现实。这里是我的个人空间，记录技术、项目与生活的交集。</p>
+    <div class="hero-btns">
+      <a href="#projects" class="btn btn-primary">探索项目 →</a>
+      <a href="#contact" class="btn">与我联系</a>
+    </div>
+    <div class="stats">
+      <div class="stat"><b data-w="8">8</b><span>核心配置</span></div>
+      <div class="stat"><b data-w="873">873G</b><span>存储空间</span></div>
+      <div class="stat"><b data-w="99">99.9%</b><span>在线时间</span></div>
+      <div class="stat"><b data-w="24">24/7</b><span>持续运行</span></div>
+    </div>
+  </div>
+</header>
+
+<section id="about">
+  <div class="wrap">
+    <div class="sec-head reveal"><div class="tag">01 / About</div><h2>关于我</h2></div>
+    <div class="about-grid">
+      <div class="about-text reveal">
+        <p>你好！我是 <strong>zht</strong>，一名对技术充满热情的开发者和自托管爱好者。我相信技术应该服务于生活，而不是成为负担。</p>
+        <p>平时喜欢折腾 NAS、网络、自动化和各种开源工具。这个网站就运行在<strong>飞牛 NAS</strong> 上，通过 <strong>Tailscale Funnel</strong> 安全地暴露到公网——没有公网 IP，也没有端口映射。</p>
+        <p>我热衷于把复杂的东西做得简单、优雅。无论是代码、系统架构，还是生活里的小细节，我都追求那种"刚刚好"的质感。</p>
+      </div>
+      <div class="card info-card reveal">
+        <div class="info-row"><span>位置</span><b>中国</b></div>
+        <div class="info-row"><span>身份</span><b>开发者 / 创作者</b></div>
+        <div class="info-row"><span>专长</span><b>Web · 系统 · 网络</b></div>
+        <div class="info-row"><span>当前状态</span><b style="color:#4ade80">● 在线</b></div>
+        <div class="info-row"><span>运行平台</span><b>fnOS · Debian 12</b></div>
+        <div class="info-row"><span>公开入口</span><b>Tailscale Funnel</b></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="skills">
+  <div class="wrap">
+    <div class="sec-head reveal"><div class="tag">02 / Skills</div><h2>技能栈</h2></div>
+    <div class="skills">
+      <div class="card skill reveal"><div class="skill-top"><span>Web 开发</span><span>90%</span></div><div class="bar"><i data-w="90"></i></div></div>
+      <div class="card skill reveal"><div class="skill-top"><span>系统运维 / Linux</span><span>85%</span></div><div class="bar"><i data-w="85"></i></div></div>
+      <div class="card skill reveal"><div class="skill-top"><span>网络 / Tailscale</span><span>88%</span></div><div class="bar"><i data-w="88"></i></div></div>
+      <div class="card skill reveal"><div class="skill-top"><span>自动化 / Python</span><span>82%</span></div><div class="bar"><i data-w="82"></i></div></div>
+      <div class="card skill reveal"><div class="skill-top"><span>Docker / 容器化</span><span>80%</span></div><div class="bar"><i data-w="80"></i></div></div>
+      <div class="card skill reveal"><div class="skill-top"><span>设计与审美</span><span>78%</span></div><div class="bar"><i data-w="78"></i></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="projects">
+  <div class="wrap">
+    <div class="sec-head reveal"><div class="tag">03 / Projects</div><h2>精选项目</h2></div>
+    <div class="projects">
+      <div class="card proj reveal"><div class="num">01</div><h3>个人云上空间</h3><p>基于飞牛 NAS 搭建的个人服务中枢，集成文件存储、媒体中心与自动化任务。</p><div class="tags"><span>fnOS</span><span>Debian</span><span>873G</span></div></div>
+      <div class="card proj reveal"><div class="num">02</div><h3>安全远程访问</h3><p>通过 Tailscale Funnel 实现零配置公网访问，无需公网 IP、无需端口映射。</p><div class="tags"><span>Tailscale</span><span>Zero-trust</span><span>HTTPS</span></div></div>
+      <div class="card proj reveal"><div class="num">03</div><h3>电池 UPS 守护</h3><p>利用笔记本内置电池实现断电保护，电量低于阈值自动安全关机。</p><div class="tags"><span>UPower</span><span>systemd</span><span>Python</span></div></div>
+      <div class="card proj reveal"><div class="num">04</div><h3>身份认证系统</h3><p>邮箱验证码 + 密码登录，PBKDF2 加盐哈希、会话管理与速率限制。</p><div class="tags"><span>SMTP</span><span>SQLite</span><span>Security</span></div></div>
+      <div class="card proj reveal"><div class="num">05</div><h3>这个网站</h3><p>纯 Python 标准库驱动，零外部依赖，玻璃拟态设计与流畅动画。</p><div class="tags"><span>HTML/CSS</span><span>JavaScript</span><span>_stdlib</span></div></div>
+      <div class="card proj reveal"><div class="num">06</div><h3>更多即将到来</h3><p>正在探索更多有趣的东西。保持关注，这里会持续更新。</p><div class="tags"><span>WIP</span><span>Stay tuned</span></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="experience">
+  <div class="wrap">
+    <div class="sec-head reveal"><div class="tag">04 / Journey</div><h2>折腾历程</h2></div>
+    <div class="timeline">
+      <div class="tl reveal"><div class="yr">2026 · NOW</div><h3>构建个人数字空间</h3><p>在飞牛 NAS 上部署完整的服务栈，用 Tailscale 打通内外网，打造安全、优雅的个人云端。</p></div>
+      <div class="tl reveal"><div class="yr">2026</div><h3>自动化与身份系统</h3><p>实现邮箱验证码认证、断电保护与自动化运维，让系统更安全可靠。</p></div>
+      <div class="tl reveal"><div class="yr">2025</div><h3>深入自托管</h3><p>开始折腾 Docker、反向代理与各种开源服务，享受掌控一切的乐趣。</p></div>
+      <div class="tl reveal"><div class="yr">EARLIER</div><h3>一切的开始</h3><p>从第一行代码开始，保持好奇，持续学习。</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="contact">
+  <div class="wrap">
+    <div class="sec-head reveal"><div class="tag">05 / Contact</div><h2>联系我</h2></div>
+    <div class="contact reveal">
+      <p>有想法、有项目，或者只是想打个招呼？通过下面的公开入口找到我。</p>
+      <div class="card info-card">
+        <div class="info-row"><span>网站</span><b>zht.tail004eb5.ts.net</b></div>
+        <div class="info-row"><span>状态</span><b style="color:#4ade80">● 运行正常</b></div>
+        <div class="info-row"><span>技术栈</span><b>Python · Web · Tailscale</b></div>
+      </div>
+      <div class="vip" id="vip">
+        <div class="tag">Member area</div>
+        <h3 style="font-size:18px;margin-bottom:8px">欢迎回来，<span id="vip-user"></span></h3>
+        <p>这是登录用户专属区域。你可以放任何私密内容——个人笔记、项目管理入口、内部工具链接等。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>© 2026 zht.space · Crafted with care on fnOS · Powered by Tailscale Funnel</footer>
+
+<div class="modal-mask" id="modal">
+  <div class="modal">
+    <button class="close" onclick="closeAuth()">×</button>
+    <h3 id="modal-title">欢迎</h3>
+    <div class="sub" id="modal-sub">登录以访问会员专属内容</div>
+    <div class="tabs">
+      <div class="tab active" id="tab-login">登录</div>
+      <div class="tab" id="tab-reg">注册</div>
+    </div>
+    <label>邮箱</label><input name="email" type="email" placeholder="you@example.com">
+    <div id="code-group" style="display:none">
+      <label>验证码</label>
+      <div class="code-row"><input name="code" inputmode="numeric" placeholder="6 位验证码"><button class="btn" id="sendbtn" onclick="sendCode()">发送验证码</button></div>
+    </div>
+    <div id="pw-group"><label>密码</label><input name="password" type="password" placeholder="至少 8 位"></div>
+    <button class="btn btn-primary" id="auth-submit" onclick="authSubmit()">登录</button>
+    <div class="msg" id="auth-msg"></div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>站点管理 — zht.space</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+.admin-wrap{max-width:1120px;margin:0 auto;padding:110px 24px 60px}
+.admin-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:34px;gap:16px;flex-wrap:wrap}
+.admin-head h1{font-size:30px;letter-spacing:-1px}
+.admin-actions{display:flex;gap:10px}
+.panel{padding:24px;margin-bottom:26px;overflow-x:auto}
+.panel h2{font-size:17px;margin-bottom:18px;font-weight:600}
+.table{width:100%;border-collapse:collapse;font-size:13px}
+.table th,.table td{padding:11px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+.table th{color:var(--muted);font-weight:500}
+.table tr:last-child td{border-bottom:0}
+.table tbody tr:hover td{background:rgba(255,255,255,.02)}
+.muted{color:var(--muted)}
+.pill{font-size:11px;padding:3px 9px;border-radius:100px;border:1px solid var(--line);color:var(--muted)}
+.note{font-size:12px;color:var(--muted);margin-top:14px;white-space:normal}
+.mgr-add{display:flex;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.mgr-add input{flex:1;min-width:200px;padding:11px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--txt);font-family:inherit;font-size:14px;outline:none}
+.mgr-add input:focus{border-color:var(--accent)}
+.mgr-add .btn{white-space:nowrap}
+.mgr-msg{font-size:13px;min-height:20px;margin:6px 0}
+.role-owner{color:#4ade80;font-weight:600}
+.role-admin{color:var(--accent2)}
+.btn-danger{border-color:rgba(248,113,113,.35);color:#fca5a5;padding:5px 12px;font-size:12px}
+.btn-danger:hover{border-color:#f87171;background:rgba(248,113,113,.1)}
+.btn-mini{padding:5px 12px;font-size:12px}
+.log-tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.log-tabs .btn{padding:6px 13px;font-size:12px}
+.log-tabs .btn.active{border-color:var(--accent);color:var(--accent2)}
+.log-view{background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:12px;padding:14px;max-height:340px;overflow:auto;font-family:"JetBrains Mono",monospace;font-size:11px;line-height:1.65;color:#b9c0d0;white-space:pre-wrap;word-break:break-all}
+@media(max-width:640px){
+  .admin-wrap{padding:84px 14px 40px}
+  .admin-head{margin-bottom:22px}
+  .admin-head h1{font-size:24px}
+  .admin-actions{width:100%;flex-wrap:wrap}
+  .admin-actions .btn{flex:1;text-align:center;min-width:88px;padding:9px 12px;font-size:12px}
+  .panel{padding:17px 14px}
+  .panel h2{font-size:16px}
+  .table{font-size:12px;min-width:560px}
+  .table th,.table td{padding:9px 10px}
+}
+</style>
+</head>
+<body>
+<div class="bg-glow"></div>
+<div class="grid-bg"></div>
+<div class="admin-wrap">
+  <div class="admin-head">
+    <div><div class="tag">Admin / Dashboard</div><h1>站点管理</h1></div>
+    <div class="admin-actions"><a href="/chat" class="btn btn-primary">AI 聊天</a><a href="/" class="btn">返回首页</a><button class="btn" onclick="doLogout()">退出登录</button></div>
+  </div>
+  <div class="card panel" id="mgr-panel" style="display:none">
+    <h2>管理员管理 <span class="pill" id="mgr-count">0</span></h2>
+    <div class="mgr-add">
+      <input id="mgr-email" type="email" placeholder="输入邮箱，添加为管理员">
+      <button class="btn btn-primary btn-mini" onclick="addManager()">添加管理员</button>
+    </div>
+    <div class="mgr-msg" id="mgr-msg"></div>
+    <table class="table"><thead><tr><th>邮箱</th><th>角色</th><th>操作</th></tr></thead><tbody id="mgr-rows"></tbody></table>
+    <p class="note">主管理员可添加/移除其他管理员。管理员可访问本管理页与 AI 聊天；主管理员不能被移除。移除后对方立即失去权限（无需重新登录）。</p>
+  </div>
+  <div class="card panel" id="log-panel" style="display:none">
+    <h2>运行日志 <span class="pill" id="log-file-label">access.log</span></h2>
+    <div class="log-tabs">
+      <button class="btn active" data-log="access.log" onclick="loadLog('access.log',this)">访问</button>
+      <button class="btn" data-log="error.log" onclick="loadLog('error.log',this)">错误/系统</button>
+      <button class="btn" data-log="ai.log" onclick="loadLog('ai.log',this)">AI 调用</button>
+      <button class="btn" onclick="loadLog(window.currentLogFile,null)">刷新</button>
+    </div>
+    <div class="log-view" id="log-view">加载中…</div>
+    <p class="note">日志按天滚动，保留 14 天，存放于 logs/ 目录。此处显示文件末尾 200 行。</p>
+  </div>
+  <div class="card panel">
+    <h2>注册用户 <span class="pill" id="user-count">0</span></h2>
+    <table class="table"><thead><tr><th>ID</th><th>邮箱</th><th>注册时间</th></tr></thead><tbody id="user-rows"></tbody></table>
+  </div>
+  <div class="card panel">
+    <h2>访问记录 <span class="pill" id="visit-count">0</span></h2>
+    <table class="table"><thead><tr><th>时间</th><th>身份 / 访客</th><th>IP 地址</th><th>路径</th><th>方法</th><th>浏览器</th></tr></thead><tbody id="visit-rows"></tbody></table>
+    <p class="note">仅保留最近 300 条；静态资源与接口轮询不计入。IP 取自 X-Forwarded-For（经 Funnel 转发时为真实公网 IP）。</p>
+  </div>
+</div>
+<script src="/static/admin.js"></script>
+</body>
+</html>

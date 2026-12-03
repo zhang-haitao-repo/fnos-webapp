@@ -1,0 +1,12 @@
+{
+  "site_name": "fnOS",
+  "smtp_host": "smtp.qq.com",
+  "smtp_port": 587,
+  "smtp_user": "you@example.com",
+  "smtp_password": "your-smtp-authorization-code",
+  "smtp_from": "you@example.com",
+  "owner_email": "you@example.com",
+  "admin_emails": [
+    "you@example.com"
+  ]
+}

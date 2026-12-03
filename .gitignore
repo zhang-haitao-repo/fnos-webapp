@@ -1,0 +1,31 @@
+# ===== 敏感配置（切勿提交）=====
+config/config.json
+config/*.bak
+config.json
+config.json.*
+
+# ===== 运行时数据 =====
+data/*.db
+data/*.db-*
+data/*.sqlite
+data/backups/
+
+# ===== 日志 =====
+logs/*
+!logs/.gitkeep
+*.log
+
+# ===== AI / Python 运行产物 =====
+__pycache__/
+*.py[cod]
+*.py.bak.*
+*.bak
+
+# ===== 环境 / 编辑器 =====
+.env
+.venv/
+venv/
+.DS_Store
+*.swp
+.idea/
+.vscode/
