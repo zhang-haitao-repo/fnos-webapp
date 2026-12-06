@@ -2,19 +2,21 @@
 """Admin chat worker. Runs in the codebuddy venv and streams SDK messages."""
 import asyncio
 import json
+import os
 import sys
 
 from codebuddy_agent_sdk import (
-    AssistantMessage,
     CodeBuddyAgentOptions,
     ResultMessage,
     TextBlock,
+    ToolResultBlock,
+    ToolUseBlock,
     query,
 )
 
 MODEL = "hy4flash-free"
-CLI = "/vol1/codebuddy-home/.local/bin/codebuddy"
-WORKDIR = "/vol1/codebuddy-work"
+CLI = "/home/zht/webapp/data/codebuddy-home/.local/bin/codebuddy"
+WORKDIR = "/home/zht/codebuddy-work"
 
 
 async def main():
@@ -25,31 +27,54 @@ async def main():
         return
     prompt = (payload.get("prompt") or "").strip()
     resume = payload.get("session_id") or None
+    workdir = payload.get("workdir") or os.environ.get("CODEBUDDY_WORKDIR") or WORKDIR
     if not prompt:
         print("ERROR:" + json.dumps({"message": "empty prompt"}, ensure_ascii=False), flush=True)
         return
 
     options = CodeBuddyAgentOptions(
         model=MODEL,
-        tools=[],
+        permission_mode="bypassPermissions",
         env={
-            "HOME": "/vol1/codebuddy-home",
+            "HOME": "/home/zht/webapp/data/codebuddy-home",
             "CODEBUDDY_INTERNET_ENVIRONMENT": "internal",
             "CODEBUDDY_CODE_PATH": CLI,
         },
         codebuddy_code_path=CLI,
-        cwd=WORKDIR,
+        cwd=workdir,
         resume=resume,
-        max_turns=1,
+        max_turns=32,
         persist_session=True,
     )
+    tool_names = {}
+
+    def emit(block):
+        if isinstance(block, TextBlock) and block.text:
+            print("TEXT:" + json.dumps(block.text, ensure_ascii=False), flush=True)
+        elif isinstance(block, ToolUseBlock):
+            tool_names[block.id] = block.name
+            print("TOOL:" + json.dumps({"name": block.name, "input": block.input},
+                                       ensure_ascii=False, default=str), flush=True)
+        elif isinstance(block, ToolResultBlock):
+            content = block.content
+            if isinstance(content, list):
+                parts = []
+                for item in content:
+                    if isinstance(item, dict):
+                        parts.append(str(item.get("text") or item.get("content")
+                                         or json.dumps(item, ensure_ascii=False, default=str)))
+                    else:
+                        parts.append(str(item))
+                content = "\n".join(parts)
+            print("TOOLRESULT:" + json.dumps({
+                "name": tool_names.get(getattr(block, "tool_use_id", ""), "tool"),
+                "content": (content or "")[:2048],
+                "is_error": bool(block.is_error),
+            }, ensure_ascii=False, default=str), flush=True)
+
     try:
         async for msg in query(prompt=prompt, options=options):
-            if isinstance(msg, AssistantMessage):
-                for block in msg.content:
-                    if isinstance(block, TextBlock) and block.text:
-                        print("TEXT:" + json.dumps(block.text, ensure_ascii=False), flush=True)
-            elif isinstance(msg, ResultMessage):
+            if isinstance(msg, ResultMessage):
                 print("RESULT:" + json.dumps({
                     "session_id": msg.session_id,
                     "subtype": msg.subtype,
@@ -58,6 +83,11 @@ async def main():
                 }, ensure_ascii=False), flush=True)
                 if msg.is_error:
                     return
+                continue
+            blocks = getattr(msg, "content", None)
+            if isinstance(blocks, list):
+                for block in blocks:
+                    emit(block)
     except Exception as exc:
         print("ERROR:" + json.dumps({"message": str(exc)}, ensure_ascii=False), flush=True)
 

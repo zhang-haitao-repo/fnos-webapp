@@ -10,6 +10,10 @@ data/*.db-*
 data/*.sqlite
 data/backups/
 
+# ===== CodeBuddy CLI / 虚拟环境（含登录态与本地缓存，切勿提交）=====
+data/codebuddy-home/
+data/codebuddy-venv/
+
 # ===== 日志 =====
 logs/*
 !logs/.gitkeep

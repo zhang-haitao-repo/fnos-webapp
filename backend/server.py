@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """fnOS personal site + email-code auth. Stdlib only."""
-import os, re, json, time, secrets, hashlib, hmac, sqlite3, smtplib, subprocess, threading
+import os, re, json, time, secrets, hashlib, hmac, sqlite3, smtplib, subprocess, threading, select, signal, pty, fcntl, termios, struct, errno
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from email.mime.text import MIMEText
@@ -28,10 +28,17 @@ PBKDF2_ROUNDS = 260000
 CODE_TTL = 600
 SESSION_TTL = 7 * 86400
 AI_MODEL = "hy4flash-free"
-AI_PY = "/vol1/codebuddy-venv/bin/python"
+AI_PY = "/home/zht/webapp/data/codebuddy-venv/bin/python"
 AI_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ai_worker.py")
 AI_SEMAPHORE = threading.Semaphore(1)
 AI_TIMEOUT = 180
+AI_WORKDIR = "/home/zht/codebuddy-work"
+# 文件栏浏览范围：zht 用户主目录
+HOME_DIR = "/home/zht"
+# 交互式终端：持久 PTY 会话
+SHELL_IDLE = 30 * 60          # 空闲 30 分钟回收
+SHELL_BUFFER_CAP = 512 * 1024  # 单个会话输出缓冲上限
+SHELL_POLL_TIMEOUT = 8         # 输出长轮询最长等待秒数
 
 # 确保运行时目录存在
 for _d in (CONFIG_DIR, DATA_DIR, LOG_DIR, STATIC_DIR):
@@ -190,6 +197,270 @@ def clear_ai_session(uid):
     with db() as c:
         c.execute("DELETE FROM ai_sessions WHERE uid=?", (uid,))
 
+# 文件栏：跳过隐藏项、依赖/缓存目录，以及体积巨大或存放凭据的目录
+_BROWSE_SKIP_DIRS = {"__pycache__", "node_modules", ".git", ".venv", "venv",
+                     "codebuddy-venv", "codebuddy-home", "site-packages"}
+_BROWSE_MAX_FILES = 2000
+_BROWSE_MAX_DEPTH = 8
+
+def _browse_target(rel, want_dir=None):
+    """主目录内相对路径 -> 绝对路径；越界/隐藏/依赖目录/非法输入返回 None。
+    want_dir=True 仅接受目录，False 仅接受文件，None 不限。"""
+    if not isinstance(rel, str) or "\x00" in rel:
+        return None
+    rel = rel.strip().replace("\\", "/")
+    if os.path.isabs(rel):
+        return None
+    parts = [p for p in rel.split("/") if p not in ("", ".")]
+    if ".." in parts:
+        return None
+    # 与文件列表保持同一可见范围，避免通过直链读取隐藏/凭据目录
+    if any(p.startswith(".") or p in _BROWSE_SKIP_DIRS for p in parts):
+        return None
+    root = os.path.realpath(HOME_DIR)
+    target = os.path.realpath(os.path.join(root, *parts))
+    try:
+        if os.path.commonpath([root, target]) != root:
+            return None
+    except ValueError:
+        return None
+    if want_dir is True and not os.path.isdir(target):
+        return None
+    if want_dir is False and not os.path.isfile(target):
+        return None
+    return target
+
+def _browse_path(rel):
+    return _browse_target(rel, want_dir=False)
+
+def _list_dir(rel):
+    """列出目录的直接子项（目录在前、按名称排序），供前端文件树懒加载。"""
+    target = _browse_target(rel, want_dir=True)
+    if not target:
+        return None
+    rel = rel.strip().replace("\\", "/").strip("/")
+    entries = []
+    try:
+        with os.scandir(target) as it:
+            for e in it:
+                if e.name.startswith("."):
+                    continue
+                try:
+                    if e.is_symlink():
+                        continue
+                    child = (rel + "/" + e.name).strip("/") if rel else e.name
+                    if e.is_dir(follow_symlinks=False):
+                        if e.name in _BROWSE_SKIP_DIRS:
+                            continue
+                        entries.append({"name": e.name, "path": child, "type": "dir"})
+                    elif e.is_file(follow_symlinks=False):
+                        st = e.stat(follow_symlinks=False)
+                        entries.append({"name": e.name, "path": child, "type": "file",
+                                        "size": st.st_size, "mtime": int(st.st_mtime)})
+                except OSError:
+                    continue
+    except OSError:
+        return None
+    entries.sort(key=lambda x: (0 if x["type"] == "dir" else 1, x["name"].lower()))
+    return entries
+
+def _list_home_files():
+    """递归列出 zht 主目录内文件（相对路径/名称/大小/修改时间）。"""
+    items = []
+    root = os.path.realpath(HOME_DIR)
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = [d for d in dirnames
+                       if not d.startswith(".") and d not in _BROWSE_SKIP_DIRS
+                       and not os.path.islink(os.path.join(dirpath, d))]
+        depth = os.path.relpath(dirpath, root).count(os.sep) + 1
+        if depth > _BROWSE_MAX_DEPTH:
+            dirnames[:] = []
+            continue
+        for name in filenames:
+            if name.startswith("."):
+                continue
+            full = os.path.join(dirpath, name)
+            try:
+                if os.path.islink(full) or not os.path.isfile(full):
+                    continue
+                st = os.stat(full)
+            except OSError:
+                continue
+            items.append({"path": os.path.relpath(full, root).replace(os.sep, "/"),
+                          "name": name, "size": st.st_size, "mtime": int(st.st_mtime)})
+            if len(items) >= _BROWSE_MAX_FILES:
+                return items
+    return items
+
+def _search_files(q):
+    """按路径关键词过滤主目录内文件，结果上限 200 条。"""
+    q = (q or "").strip().lower()
+    if not q:
+        return []
+    return [f for f in _list_home_files() if q in f["path"].lower()][:200]
+
+class ShellSession:
+    """每个主管理员一个持久 bash PTY 会话，cd / export 等状态在命令间保留。"""
+    def __init__(self, rows=24, cols=80):
+        self.lock = threading.Lock()
+        self.ev = threading.Event()
+        self.buf = bytearray()
+        self.base = 0            # buf[0] 对应的绝对偏移，截断后仍可正确续读
+        self.dead = False
+        self.last = time.time()
+        self.pid = None
+        self.fd = None
+        pid, fd = pty.fork()
+        if pid == 0:
+            # 子进程被 pty.fork 设为会话 leader，拥有控制终端
+            try:
+                os.environ["TERM"] = "xterm-256color"
+                os.chdir(HOME_DIR)
+                os.execv("/bin/bash", ["/bin/bash", "-l"])
+            except Exception:
+                pass
+            os._exit(1)
+        self.pid, self.fd = pid, fd
+        self.resize(rows, cols)
+        threading.Thread(target=self._reader, daemon=True).start()
+
+    def _reader(self):
+        while True:
+            try:
+                ready, _, _ = select.select([self.fd], [], [], 0.5)
+                if not ready:
+                    continue
+                data = os.read(self.fd, 8192)
+            except InterruptedError:
+                continue
+            except OSError:
+                data = b""
+            except Exception:
+                data = b""
+            if not data:
+                self.dead = True
+                self.ev.set()
+                break
+            with self.lock:
+                self.buf.extend(data)
+                if len(self.buf) > SHELL_BUFFER_CAP:
+                    drop = len(self.buf) - SHELL_BUFFER_CAP
+                    del self.buf[:drop]
+                    self.base += drop
+                self.last = time.time()
+            self.ev.set()
+
+    def write(self, text):
+        if self.dead or self.fd is None:
+            return False
+        try:
+            os.write(self.fd, text.encode("utf-8"))
+            self.last = time.time()
+            return True
+        except OSError:
+            self.dead = True
+            self.ev.set()
+            return False
+
+    def end_offset(self):
+        with self.lock:
+            return self.base + len(self.buf)
+
+    def read(self, since, timeout):
+        """长轮询：返回 (新数据, 下一偏移, 会话是否已结束)。"""
+        deadline = time.time() + timeout
+        while True:
+            with self.lock:
+                pos = max(since, self.base)
+                # 会话重建等情况下客户端偏移可能超前，直接对齐到当前结尾
+                if pos > self.base + len(self.buf):
+                    pos = self.base + len(self.buf)
+                if len(self.buf) > pos - self.base:
+                    data = bytes(self.buf[pos - self.base:])
+                    return data, self.base + len(self.buf), self.dead
+                if self.dead:
+                    return b"", self.base + len(self.buf), True
+            if time.time() >= deadline:
+                return b"", pos, False
+            self.ev.wait(0.2)
+            self.ev.clear()
+
+    def resize(self, rows, cols):
+        if self.fd is None:
+            return
+        try:
+            rows = max(5, min(int(rows), 200))
+            cols = max(20, min(int(cols), 400))
+            fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        except Exception:
+            pass
+
+    def close(self):
+        self.dead = True
+        self.ev.set()
+        pid, fd = self.pid, self.fd
+        self.pid = self.fd = None
+        if pid:
+            try:
+                os.killpg(os.getpgid(pid), signal.SIGKILL)
+            except OSError:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            try:
+                os.waitpid(pid, 0)
+            except OSError:
+                pass
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+SHELL_SESSIONS = {}      # uid -> {sid: ShellSession}
+SHELL_LOCK = threading.Lock()
+
+def _shell_session(uid, sid="default", create=False):
+    with SHELL_LOCK:
+        m = SHELL_SESSIONS.setdefault(uid, {})
+        s = m.get(sid)
+        if s and s.dead:
+            m.pop(sid, None)
+            s = None
+        if create and s is None:
+            s = ShellSession()
+            m[sid] = s
+        return s
+
+def _shell_sids(uid):
+    with SHELL_LOCK:
+        return sorted(SHELL_SESSIONS.get(uid, {}).keys())
+
+def _shell_cleanup():
+    """长时间运行的守卫线程：回收死亡与超时会话。"""
+    while True:
+        time.sleep(60)
+        now = time.time()
+        with SHELL_LOCK:
+            for uid, m in list(SHELL_SESSIONS.items()):
+                for sid, s in list(m.items()):
+                    if s.dead or now - s.last > SHELL_IDLE:
+                        m.pop(sid, None)
+                        s.close()
+                if not m:
+                    SHELL_SESSIONS.pop(uid, None)
+
+def _kill_proc_tree(proc):
+    """杀掉 worker 及其派生的整个进程组（worker 被 kill 时其子进程不会自动退出）。"""
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except OSError:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
 class H(BaseHTTPRequestHandler):
     server_version = "fnSite/1.0"
     def log_message(self, fmt, *args):
@@ -321,6 +592,39 @@ class H(BaseHTTPRequestHandler):
                   ".ico": "image/x-icon"}.get(ext, "application/octet-stream")
             with open(path, "rb") as f:
                 return self.send(200, f.read(), ct)
+        if u.path in ("/api/ai/files", "/api/ai/file", "/api/ai/search"):
+            if not user:
+                return self.json({"error": "Unauthorized"}, 401)
+            if not is_admin(user):
+                return self.json({"error": "Forbidden"}, 403)
+            if u.path == "/api/ai/search":
+                q = parse_qs(u.query).get("q", [""])[0]
+                return self.json({"ok": True, "files": _search_files(q)})
+            if u.path == "/api/ai/files":
+                rel = parse_qs(u.query).get("path", [""])[0]
+                entries = _list_dir(rel)
+                if entries is None:
+                    return self.json({"ok": False, "error": "目录无效或不在可浏览范围内"}, 400)
+                return self.json({"ok": True, "root": HOME_DIR, "path": rel, "entries": entries})
+            rel = parse_qs(u.query).get("path", [""])[0]
+            path = _browse_path(rel)
+            if not path or not os.path.isfile(path):
+                return self.json({"ok": False, "error": "路径无效或不在可浏览范围内"}, 400)
+            if os.path.getsize(path) > 256 * 1024:
+                return self.json({"ok": False, "error": "文件超过 256KB，暂不支持预览"}, 413)
+            try:
+                with open(path, "rb") as f:
+                    raw = f.read(256 * 1024 + 1)
+            except OSError:
+                return self.json({"ok": False, "error": "读取失败"}, 500)
+            try:
+                text = raw.decode("utf-8")
+                truncated = False
+            except UnicodeDecodeError:
+                text = raw.decode("utf-8", "replace")
+                truncated = True
+            return self.json({"ok": True, "name": os.path.basename(path), "path": rel,
+                              "content": text, "truncated": truncated})
         if u.path == "/admin":
             if not user:
                 return self.send(401, "请先登录", "text/plain; charset=utf-8")
@@ -350,6 +654,23 @@ class H(BaseHTTPRequestHandler):
                 return self.json({"error": "Forbidden"}, 403)
             return self.json({"ok": True, "model": AI_MODEL, "free_only": True,
                               "busy": AI_SEMAPHORE._value == 0})
+        if u.path == "/api/ai/shell/output":
+            if not user:
+                return self.json({"error": "Unauthorized"}, 401)
+            if not is_owner(user):
+                return self.json({"error": "Forbidden"}, 403)
+            q = parse_qs(u.query)
+            sid = q.get("sid", ["default"])[0]
+            s = _shell_session(user["id"], sid)
+            if not s:
+                return self.json({"ok": False, "error": "终端会话不存在"}, 404)
+            try:
+                since = int(q.get("since", ["0"])[0])
+            except ValueError:
+                since = 0
+            data, offset, ended = s.read(since, SHELL_POLL_TIMEOUT)
+            return self.json({"ok": True, "output": data.decode("utf-8", "replace"),
+                              "offset": offset, "ended": ended})
         if u.path == "/api/admin/data":
             if not user:
                 return self.json({"error": "Unauthorized"}, 401)
@@ -414,17 +735,18 @@ class H(BaseHTTPRequestHandler):
         timer = None
         try:
             sid = get_ai_session(user["id"])
-            payload = json.dumps({"prompt": prompt, "session_id": sid}, ensure_ascii=False)
+            payload = json.dumps({"prompt": prompt, "session_id": sid,
+                                  "workdir": AI_WORKDIR}, ensure_ascii=False)
             try:
                 proc = subprocess.Popen(
                     [AI_PY, AI_WORKER],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                    text=True, bufsize=1,
+                    text=True, bufsize=1, start_new_session=True,
                 )
             except Exception as exc:
                 return self.json({"error": "AI 服务启动失败: %s" % exc}, 500)
             self.sse_start()
-            timer = threading.Timer(AI_TIMEOUT, proc.kill)
+            timer = threading.Timer(AI_TIMEOUT, lambda: _kill_proc_tree(proc))
             timer.daemon = True
             timer.start()
             try:
@@ -438,6 +760,21 @@ class H(BaseHTTPRequestHandler):
                 if line.startswith("TEXT:"):
                     try:
                         self.sse({"type": "text", "text": json.loads(line[5:])})
+                    except Exception:
+                        pass
+                elif line.startswith("TOOL:"):
+                    try:
+                        meta = json.loads(line[5:])
+                        self.sse({"type": "tool", "name": meta.get("name", "tool"),
+                                  "input": meta.get("input", {})})
+                    except Exception:
+                        pass
+                elif line.startswith("TOOLRESULT:"):
+                    try:
+                        meta = json.loads(line[11:])
+                        self.sse({"type": "toolresult", "name": meta.get("name", "tool"),
+                                  "content": meta.get("content", ""),
+                                  "is_error": bool(meta.get("is_error"))})
                     except Exception:
                         pass
                 elif line.startswith("RESULT:"):
@@ -463,8 +800,61 @@ class H(BaseHTTPRequestHandler):
             if timer:
                 timer.cancel()
             if proc and proc.poll() is None:
-                proc.kill()
+                _kill_proc_tree(proc)
             AI_SEMAPHORE.release()
+
+    def handle_shell(self, path, user):
+        if not user:
+            return self.json({"error": "Unauthorized"}, 401)
+        if not is_owner(user):
+            return self.json({"error": "Forbidden"}, 403)
+        uid = user["id"]
+        if path == "/api/ai/shell/open":
+            data = self.json_body()
+            sid = data.get("sid") or secrets.token_hex(4)
+            if not isinstance(sid, str) or len(sid) > 40 or not re.match(r"^[\w-]+$", sid):
+                return self.json({"ok": False, "error": "会话 ID 不合法"}, 400)
+            s = _shell_session(uid, sid, create=True)
+            return self.json({"ok": s is not None, "sid": sid,
+                              "offset": s.end_offset() if s else 0})
+        data = self.json_body()
+        sid = data.get("sid") or "default"
+        if not isinstance(sid, str) or len(sid) > 40 or not re.match(r"^[\w-]+$", sid):
+            return self.json({"ok": False, "error": "会话 ID 不合法"}, 400)
+        if path == "/api/ai/shell/list":
+            return self.json({"ok": True, "sids": _shell_sids(uid)})
+        if path == "/api/ai/shell/input":
+            text = data.get("input", "")
+            if not isinstance(text, str) or not text:
+                return self.json({"ok": False, "error": "输入不能为空"}, 400)
+            if len(text) > 2000:
+                return self.json({"ok": False, "error": "输入超过 2000 字符"}, 400)
+            if not rate_ok("shell:%d" % uid, 600, 300):
+                return self.json({"ok": False, "error": "命令太频繁，请 5 分钟后再试"}, 429)
+            s = _shell_session(uid, sid, create=True)
+            if not s.write(text):
+                return self.json({"ok": False, "error": "终端会话已断开，请重新连接"}, 410)
+            applog.log_ai(user["email"], text.rstrip("\n").replace("\n", "\\n"),
+                          ok=True, detail="shell-input")
+            return self.json({"ok": True})
+        if path == "/api/ai/shell/resize":
+            s = _shell_session(uid, sid)
+            if not s:
+                return self.json({"ok": False, "error": "终端会话不存在"}, 404)
+            s.resize(data.get("rows", 24), data.get("cols", 80))
+            return self.json({"ok": True})
+        if path == "/api/ai/shell/close":
+            s = _shell_session(uid, sid)
+            if s:
+                with SHELL_LOCK:
+                    m = SHELL_SESSIONS.get(uid)
+                    if m:
+                        m.pop(sid, None)
+                        if not m:
+                            SHELL_SESSIONS.pop(uid, None)
+                s.close()
+            return self.json({"ok": True})
+        return self.json({"error": "Not Found"}, 404)
 
     def do_POST(self):
         u = urlparse(self.path)
@@ -472,6 +862,9 @@ class H(BaseHTTPRequestHandler):
         self.log_visit(user)
         if u.path in ("/api/ai/chat", "/api/ai/reset"):
             return self.handle_ai(u.path, user)
+        if u.path in ("/api/ai/shell/open", "/api/ai/shell/list", "/api/ai/shell/input",
+                      "/api/ai/shell/resize", "/api/ai/shell/close"):
+            return self.handle_shell(u.path, user)
         f = self.form()
         email = (f.get("email", [""])[0] or "").strip().lower()
         ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0].strip()
@@ -562,6 +955,7 @@ class H(BaseHTTPRequestHandler):
 
 def main():
     init_db()
+    threading.Thread(target=_shell_cleanup, daemon=True).start()
     applog.log_info("webapp starting on 127.0.0.1:8080")
     ThreadingHTTPServer(("127.0.0.1", 8080), H).serve_forever()
 
