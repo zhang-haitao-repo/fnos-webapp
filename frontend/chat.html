@@ -423,7 +423,11 @@
     });
   };
   function autoGrow(){input.style.height='auto';input.style.height=Math.min(input.scrollHeight,160)+'px';}
-  input.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendChat();}});
+  // 中文输入法选字时的 Enter 不应发送消息：isComposing + composition 标志位双保险
+  var composing=false;
+  input.addEventListener('compositionstart',function(){composing=true;});
+  input.addEventListener('compositionend',function(){setTimeout(function(){composing=false;},0);});
+  input.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!composing){e.preventDefault();sendChat();}});
   input.addEventListener('input',autoGrow);
 
   window.sendChat=function(){
@@ -684,8 +688,12 @@
     if(activate)termActivate(sid);else updateTermStatus();
   }
   function bindTermInput(t){
+    // 终端输入同样避免中文输入法选字时误执行命令
+    t.composing=false;
+    t.input.addEventListener('compositionstart',function(){t.composing=true;});
+    t.input.addEventListener('compositionend',function(){setTimeout(function(){t.composing=false;},0);});
     t.input.addEventListener('keydown',function(e){
-      if(e.key==='Enter'){
+      if(e.key==='Enter'&&!e.isComposing&&!t.composing){
         e.preventDefault();var cmd=t.input.value;if(!cmd)return;
         t.history.push(cmd);if(t.history.length>200)t.history.shift();
         saveHistory(t.history);t.histPos=t.history.length;t.input.value='';termSend(t,cmd+'\n');
