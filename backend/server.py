@@ -89,6 +89,10 @@ def init_db():
             uid INTEGER NOT NULL, ts REAL NOT NULL)""")
         c.execute("""CREATE TABLE IF NOT EXISTS ai_sessions (
             uid INTEGER PRIMARY KEY, session_id TEXT, updated REAL NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS ai_chats (
+            uid INTEGER NOT NULL, sid TEXT NOT NULL, name TEXT NOT NULL,
+            created REAL NOT NULL, updated REAL NOT NULL,
+            PRIMARY KEY(uid, sid))""")
 
 def hash_pw(pw, salt=None):
     salt = salt or secrets.token_hex(16)
@@ -202,6 +206,44 @@ def set_ai_session(uid, sid):
 def clear_ai_session(uid):
     with db() as c:
         c.execute("DELETE FROM ai_sessions WHERE uid=?", (uid,))
+
+def list_ai_chats(uid):
+    with db() as c:
+        rows = c.execute("SELECT sid,name,created,updated FROM ai_chats WHERE uid=? ORDER BY updated DESC", (uid,)).fetchall()
+    return [dict(r) for r in rows]
+
+def create_ai_chat(uid, sid, name):
+    now = time.time()
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO ai_chats(uid,sid,name,created,updated) VALUES(?,?,?,?,?)",
+                  (uid, sid, name, now, now))
+        c.execute("INSERT INTO ai_sessions(uid,session_id,updated) VALUES(?,?,?) "
+                  "ON CONFLICT(uid) DO UPDATE SET session_id=excluded.session_id, updated=excluded.updated",
+                  (uid, sid, now))
+
+def rename_ai_chat(uid, sid, name):
+    with db() as c:
+        cur = c.execute("UPDATE ai_chats SET name=?, updated=? WHERE uid=? AND sid=?",
+                        (name, time.time(), uid, sid))
+        return cur.rowcount > 0
+
+def delete_ai_chat(uid, sid):
+    with db() as c:
+        c.execute("DELETE FROM ai_chats WHERE uid=? AND sid=?", (uid, sid))
+
+def touch_ai_chat(uid, sid):
+    with db() as c:
+        c.execute("UPDATE ai_chats SET updated=? WHERE uid=? AND sid=?", (time.time(), uid, sid))
+
+def ensure_ai_chat(uid, sid, name="新对话"):
+    """RESULT 回写 sid 时确保会话在列表里（兼容旧会话）。"""
+    if not sid:
+        return
+    with db() as c:
+        r = c.execute("SELECT 1 FROM ai_chats WHERE uid=? AND sid=?", (uid, sid)).fetchone()
+        if not r:
+            c.execute("INSERT INTO ai_chats(uid,sid,name,created,updated) VALUES(?,?,?,?,?)",
+                      (uid, sid, name, time.time(), time.time()))
 
 # 文件栏：跳过隐藏项、依赖/缓存目录，以及体积巨大或存放凭据的目录
 _BROWSE_SKIP_DIRS = {"__pycache__", "node_modules", ".git", ".venv", "venv",
@@ -662,6 +704,11 @@ class H(BaseHTTPRequestHandler):
                 return self.json({"error": "Forbidden"}, 403)
             return self.json({"ok": True, "model": AI_MODEL, "free_only": True,
                               "busy": AI_SEMAPHORE._value == 0})
+        if u.path == "/api/ai/chats":
+            if not user or not is_admin(user):
+                return self.json({"error": "Unauthorized"}, 401)
+            return self.json({"ok": True, "chats": list_ai_chats(user["id"]),
+                              "active": get_ai_session(user["id"])})
         if u.path == "/api/ai/shell/output":
             if not user:
                 return self.json({"error": "Unauthorized"}, 401)
@@ -799,6 +846,46 @@ class H(BaseHTTPRequestHandler):
                           "url": "/api/ai/upload/" + fid + ext,
                           "name": name[:80]})
 
+    def handle_chat_api(self, path, user):
+        if not user or not is_admin(user):
+            return self.json({"error": "Unauthorized"}, 401)
+        data = self.json_body()
+        uid = user["id"]
+        if path == "/api/ai/chats/new":
+            sid = secrets.token_hex(16)
+            name = (data.get("name") or "新对话").strip()[:60] or "新对话"
+            create_ai_chat(uid, sid, name)
+            return self.json({"ok": True, "sid": sid, "name": name})
+        sid = data.get("sid") or ""
+        if not sid:
+            return self.json({"error": "Missing sid"}, 400)
+        # 所有操作都校验归属，防越权
+        if path == "/api/ai/chats/rename":
+            name = (data.get("name") or "").strip()[:60]
+            if not name:
+                return self.json({"error": "Empty name"}, 400)
+            return self.json({"ok": rename_ai_chat(uid, sid, name)})
+        if path == "/api/ai/chats/delete":
+            delete_ai_chat(uid, sid)
+            # 若删的是当前会话，激活最近一个或清空
+            if get_ai_session(uid) == sid:
+                remaining = list_ai_chats(uid)
+                if remaining:
+                    set_ai_session(uid, remaining[0]["sid"])
+                else:
+                    clear_ai_session(uid)
+            return self.json({"ok": True})
+        if path == "/api/ai/chats/activate":
+            r = None
+            with db() as c:
+                r = c.execute("SELECT 1 FROM ai_chats WHERE uid=? AND sid=?", (uid, sid)).fetchone()
+            if not r:
+                return self.json({"error": "Not found"}, 404)
+            set_ai_session(uid, sid)
+            touch_ai_chat(uid, sid)
+            return self.json({"ok": True, "sid": sid})
+        return self.json({"error": "Not Found"}, 404)
+
     def handle_ai(self, path, user):
         if not user:
             return self.json({"error": "Unauthorized"}, 401)
@@ -822,6 +909,8 @@ class H(BaseHTTPRequestHandler):
         timer = None
         try:
             sid = get_ai_session(user["id"])
+            if sid:
+                touch_ai_chat(user["id"], sid)
             # 校验图片归属当前用户，防越权读取他人上传
             image_paths = []
             for fid in (data.get("imageIds") or [])[:4]:
@@ -877,6 +966,7 @@ class H(BaseHTTPRequestHandler):
                     except Exception:
                         meta = {}
                     if meta.get("session_id"):
+                        ensure_ai_chat(user["id"], meta["session_id"])
                         set_ai_session(user["id"], meta["session_id"])
                     self.sse({"type": "result", "subtype": meta.get("subtype"),
                               "is_error": meta.get("is_error"), "errors": meta.get("errors"),
@@ -961,6 +1051,9 @@ class H(BaseHTTPRequestHandler):
         self.log_visit(user)
         if u.path in ("/api/ai/chat", "/api/ai/reset"):
             return self.handle_ai(u.path, user)
+        if u.path in ("/api/ai/chats/new", "/api/ai/chats/rename",
+                      "/api/ai/chats/delete", "/api/ai/chats/activate"):
+            return self.handle_chat_api(u.path, user)
         if u.path == "/api/ai/upload":
             return self.handle_upload_post(user)
         if u.path in ("/api/ai/shell/open", "/api/ai/shell/list", "/api/ai/shell/input",
