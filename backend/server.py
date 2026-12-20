@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """fnOS personal site + email-code auth. Stdlib only."""
-import os, re, json, time, secrets, hashlib, hmac, sqlite3, smtplib, subprocess, threading, select, signal, pty, fcntl, termios, struct, errno, shutil
+import os, re, json, time, secrets, hashlib, hmac, sqlite3, smtplib, subprocess, threading, select, signal, pty, fcntl, termios, struct, errno, shutil, codecs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
 from email.mime.text import MIMEText
@@ -854,6 +854,40 @@ class H(BaseHTTPRequestHandler):
             if not r:
                 return self.json({"ok": True, "messages": []})
             return self.json({"ok": True, "messages": list_ai_messages(user["id"], sid)})
+        if u.path == "/api/ai/shell/stream":
+            if not user:
+                return self.json({"error": "Unauthorized"}, 401)
+            if not is_owner(user):
+                return self.json({"error": "Forbidden"}, 403)
+            q = parse_qs(u.query)
+            sid = q.get("sid", ["default"])[0]
+            if not isinstance(sid, str) or len(sid) > 40 or not re.match(r"^[\w-]+$", sid):
+                return self.json({"ok": False, "error": "会话 ID 不合法"}, 400)
+            s = _shell_session(user["id"], sid)
+            if not s:
+                return self.json({"ok": False, "error": "终端会话不存在"}, 404)
+            try:
+                since = int(q.get("since", ["0"])[0])
+            except ValueError:
+                since = 0
+            self.sse_start()
+            dec = codecs.getincrementaldecoder("utf-8")("replace")
+            last_ping = time.time()
+            while not getattr(self, "_sse_broken", False):
+                data, offset, ended = s.read(since, 2)
+                since = offset
+                if data:
+                    if not self.sse({"type": "output", "data": dec.decode(data),
+                                     "offset": offset, "ended": ended}):
+                        break
+                if ended:
+                    self.sse({"type": "ended", "offset": offset})
+                    break
+                if time.time() - last_ping > 5:
+                    if not self.sse_ping():
+                        break
+                    last_ping = time.time()
+            return
         if u.path == "/api/ai/shell/output":
             if not user:
                 return self.json({"error": "Unauthorized"}, 401)

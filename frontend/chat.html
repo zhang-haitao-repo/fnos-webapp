@@ -1624,7 +1624,10 @@
     document.getElementById('term-reconnect').style.display=t.connected?'none':'';
   }
   function termActivate(sid){
-    if(activeSid&&terms[activeSid])terms[activeSid].pane.style.display='none';
+    if(activeSid&&terms[activeSid]){
+      terms[activeSid].pane.style.display='none';
+      if(terms[activeSid].streamCtrl)terms[activeSid].streamCtrl.abort();
+    }
     activeSid=sid;var t=terms[sid];if(!t)return;
     t.pane.style.display='';renderTermTabs();updateTermStatus();
     if(t.connected&&!t.polling)termPoll(t);
@@ -1656,18 +1659,40 @@
     terms[sid]=t;termOrder.push(sid);renderTermTabs();
     if(activate)termActivate(sid);else updateTermStatus();
   }
+  // 单条 SSE 流替代 8s 长轮询：空闲时 0 请求，多字节 UTF-8 由服务端增量解码
   function termPoll(t){
     if(!t||activeSid!==t.sid||!t.connected||t.polling)return;
     t.polling=true;
-    fetch('/api/ai/shell/output?sid='+encodeURIComponent(t.sid)+'&since='+t.offset).then(function(r){return r.json();}).then(function(d){
-      t.polling=false;if(activeSid!==t.sid)return;
-      if(d&&d.ok){
-        if(d.output)t.term.write(d.output);
-        t.offset=d.offset;
-        if(d.ended){t.connected=false;t.ended=true;updateTermStatus();}
-        else termPoll(t);
-      }else{t.connected=false;updateTermStatus();}
-    }).catch(function(){t.polling=false;t.connected=false;updateTermStatus();});
+    t.streamCtrl=new AbortController();
+    fetch('/api/ai/shell/stream?sid='+encodeURIComponent(t.sid)+'&since='+t.offset,{signal:t.streamCtrl.signal})
+      .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.body.getReader();})
+      .then(function(reader){
+        var dec=new TextDecoder(),buf='';
+        function pump(){return reader.read().then(function(r){
+          if(r.done)return;
+          buf+=dec.decode(r.value,{stream:true});
+          var idx;
+          while((idx=buf.indexOf('\n\n'))>=0){
+            var ev=buf.slice(0,idx);buf=buf.slice(idx+2);
+            if(ev.indexOf('data: ')!==0)continue;
+            var d;try{d=JSON.parse(ev.slice(6));}catch(e){continue;}
+            if(activeSid!==t.sid)return;
+            if(d.type==='output'&&d.data)t.term.write(d.data);
+            if(typeof d.offset==='number')t.offset=d.offset;
+            if(d.ended){t.connected=false;t.ended=true;updateTermStatus();return;}
+          }
+          return pump();
+        });}
+        return pump();
+      }).catch(function(e){
+        if(activeSid!==t.sid||e.name==='AbortError')return;
+        t.connected=false;updateTermStatus();
+      }).then(function(){
+        t.polling=false;t.streamCtrl=null;
+        if(t.connected&&!t.ended&&activeSid===t.sid){
+          setTimeout(function(){if(t.connected&&!t.ended&&activeSid===t.sid&&!t.polling)termPoll(t);},2000);
+        }
+      });
   }
   function termSend(t,text){
     if(!t.connected){
@@ -1708,6 +1733,7 @@
   };
   function termCloseTab(sid){
     var t=terms[sid];if(!t)return;
+    if(t.streamCtrl)t.streamCtrl.abort();
     fetch('/api/ai/shell/close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:sid})}).catch(function(){});
     t.pane.remove();delete terms[sid];termOrder=termOrder.filter(function(s){return s!==sid;});
     if(activeSid===sid){activeSid=null;if(termOrder.length)termActivate(termOrder[termOrder.length-1]);else{renderTermTabs();updateTermStatus();}}
