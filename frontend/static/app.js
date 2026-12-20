@@ -1,16 +1,4 @@
 (function(){
-  var phrases=["Full-stack Developer","NAS & Self-hosted Enthusiast","Building for the Web","Always Learning"];
-  var i=0,j=0,del=false,el=document.getElementById("typed");
-  function type(){
-    if(!el)return;
-    var s=phrases[i];
-    el.textContent=del?s.slice(0,--j):s.slice(0,++j);
-    if(!del&&j===s.length){del=true;setTimeout(type,1900);return;}
-    if(del&&j===0){del=false;i=(i+1)%phrases.length;setTimeout(type,350);return;}
-    setTimeout(type,del?45:85);
-  }
-  type();
-
   var obs=new IntersectionObserver(function(es){
     es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("on");obs.unobserve(e.target);}});
   },{threshold:.12});
@@ -26,11 +14,17 @@
   });
 
   var mask=document.getElementById("modal"),tabL=document.getElementById("tab-login"),tabR=document.getElementById("tab-reg");
+  var lastFocus=null;
   window.openAuth=function(mode){
+    lastFocus=document.activeElement;
     mask.classList.add("open");
     (mode==="reg"?tabR:tabL).click();
+    document.getElementById("auth-email").focus();
   };
-  window.closeAuth=function(){mask.classList.remove("open");};
+  window.closeAuth=function(){
+    mask.classList.remove("open");
+    if(lastFocus&&lastFocus.focus)lastFocus.focus();
+  };
   mask.addEventListener("click",function(e){if(e.target===mask)closeAuth();});
   document.addEventListener("keydown",function(e){if(e.key==="Escape")closeAuth();});
 
@@ -39,6 +33,11 @@
     cur=t;
     tabL.classList.toggle("active",t==="login");
     tabR.classList.toggle("active",t==="reg");
+    tabL.setAttribute("aria-selected",t==="login"?"true":"false");
+    tabR.setAttribute("aria-selected",t==="reg"?"true":"false");
+    tabL.tabIndex=t==="login"?0:-1;
+    tabR.tabIndex=t==="reg"?0:-1;
+    document.getElementById("auth-fields").setAttribute("aria-labelledby",t==="login"?"tab-login":"tab-reg");
     document.getElementById("pw-group").style.display="block";
     document.getElementById("code-group").style.display=t==="reg"?"block":"none";
     document.getElementById("auth-submit").textContent=t==="login"?"登录":"注册";
@@ -48,6 +47,14 @@
   }
   tabL.addEventListener("click",function(){setTab("login");});
   tabR.addEventListener("click",function(){setTab("reg");});
+  [tabL,tabR].forEach(function(tab,idx,arr){
+    tab.addEventListener("keydown",function(e){
+      if(e.key!=="ArrowLeft"&&e.key!=="ArrowRight"&&e.key!=="Home"&&e.key!=="End")return;
+      e.preventDefault();
+      var next=e.key==="Home"?arr[0]:e.key==="End"?arr[arr.length-1]:arr[idx===0?1:0];
+      next.click();next.focus();
+    });
+  });
 
   function clearMsg(){var m=document.getElementById("auth-msg");m.className="msg";m.textContent="";}
   function showMsg(text,ok){var m=document.getElementById("auth-msg");m.className="msg "+(ok?"ok":"err");m.textContent=text;}

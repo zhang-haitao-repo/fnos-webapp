@@ -14,7 +14,7 @@ from codebuddy_agent_sdk import (
     query,
 )
 
-MODEL = "hy4flash-free"
+MODEL = "hy4flash"
 CLI = "/home/zht/webapp/data/codebuddy-home/.local/bin/codebuddy"
 WORKDIR = "/home/zht/codebuddy-work"
 
