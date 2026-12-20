@@ -2,7 +2,7 @@
 """fnOS personal site + email-code auth. Stdlib only."""
 import os, re, json, time, secrets, hashlib, hmac, sqlite3, smtplib, subprocess, threading, select, signal, pty, fcntl, termios, struct, errno, shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, quote
 from email.mime.text import MIMEText
 from email.header import Header, decode_header
 
@@ -53,13 +53,12 @@ UPLOAD_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".md": "text/markdown; charset=utf-8", ".csv": "text/csv; charset=utf-8",
                ".json": "application/json", ".log": "text/plain; charset=utf-8",
                ".py": "text/x-python; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-               ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+               ".css": "text/css; charset=utf-8",
                ".xml": "application/xml", ".yaml": "text/yaml; charset=utf-8",
-               ".yml": "text/yaml; charset=utf-8", ".zip": "application/zip",
-               ".svg": "image/svg+xml"}
-# 危险扩展名一律拒绝，防止上传可执行脚本
+               ".yml": "text/yaml; charset=utf-8", ".zip": "application/zip"}
+# 危险扩展名一律拒绝：不含 .html/.svg（同源可执行脚本，会构成存储型 XSS）
 UPLOAD_DENY = {".exe", ".sh", ".bash", ".bat", ".cmd", ".ps1", ".dll", ".so",
-               ".bin", ".php", ".jsp", ".asp", ".pyc", ".jar"}
+               ".bin", ".php", ".jsp", ".asp", ".pyc", ".jar", ".html", ".htm", ".svg"}
 # 文件栏浏览范围：zht 用户主目录
 HOME_DIR = "/home/zht"
 # 交互式终端：持久 PTY 会话
@@ -338,11 +337,24 @@ def set_ai_chat_pin(uid, sid, pinned):
                         (1 if pinned else 0, uid, sid))
         return cur.rowcount > 0
 
-# 文件栏：跳过隐藏项、依赖/缓存目录，以及体积巨大或存放凭据的目录
+# 文件栏：跳过隐藏项、依赖/缓存目录、以及存放凭据/会话/数据库/日志的目录
 _BROWSE_SKIP_DIRS = {"__pycache__", "node_modules", ".git", ".venv", "venv",
-                     "codebuddy-venv", "codebuddy-home", "site-packages"}
+                     "codebuddy-venv", "codebuddy-home", "site-packages",
+                     "config", "data", "logs", "backups"}
+_BROWSE_SKIP_FILES = {"config.json", "auth.db", ".git-credentials", "deploy.sh"}
+_BROWSE_SKIP_EXT = {".db", ".sqlite", ".sqlite3", ".key", ".pem", ".p12", ".pfx"}
 _BROWSE_MAX_FILES = 2000
 _BROWSE_MAX_DEPTH = 8
+
+def _browse_visible(name, is_dir):
+    """文件树/搜索/直链共用的可见性判断，防止凭据与会话库被读取或 @ 引用。"""
+    if not name or name.startswith("."):
+        return False
+    if is_dir:
+        return name not in _BROWSE_SKIP_DIRS
+    if name in _BROWSE_SKIP_FILES or name in _BROWSE_SKIP_DIRS:
+        return False
+    return os.path.splitext(name)[1].lower() not in _BROWSE_SKIP_EXT
 
 def _browse_target(rel, want_dir=None):
     """主目录内相对路径 -> 绝对路径；越界/隐藏/依赖目录/非法输入返回 None。
@@ -353,11 +365,12 @@ def _browse_target(rel, want_dir=None):
     if os.path.isabs(rel):
         return None
     parts = [p for p in rel.split("/") if p not in ("", ".")]
-    if ".." in parts:
+    if ".." in parts or not parts:
         return None
     # 与文件列表保持同一可见范围，避免通过直链读取隐藏/凭据目录
-    if any(p.startswith(".") or p in _BROWSE_SKIP_DIRS for p in parts):
-        return None
+    for i, p in enumerate(parts):
+        if not _browse_visible(p, want_dir is True and i == len(parts) - 1):
+            return None
     root = os.path.realpath(HOME_DIR)
     target = os.path.realpath(os.path.join(root, *parts))
     try:
@@ -384,15 +397,14 @@ def _list_dir(rel):
     try:
         with os.scandir(target) as it:
             for e in it:
-                if e.name.startswith("."):
-                    continue
                 try:
                     if e.is_symlink():
                         continue
+                    is_dir = e.is_dir(follow_symlinks=False)
+                    if not _browse_visible(e.name, is_dir):
+                        continue
                     child = (rel + "/" + e.name).strip("/") if rel else e.name
-                    if e.is_dir(follow_symlinks=False):
-                        if e.name in _BROWSE_SKIP_DIRS:
-                            continue
+                    if is_dir:
                         entries.append({"name": e.name, "path": child, "type": "dir"})
                     elif e.is_file(follow_symlinks=False):
                         st = e.stat(follow_symlinks=False)
@@ -411,14 +423,14 @@ def _list_home_files():
     root = os.path.realpath(HOME_DIR)
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = [d for d in dirnames
-                       if not d.startswith(".") and d not in _BROWSE_SKIP_DIRS
+                       if _browse_visible(d, True)
                        and not os.path.islink(os.path.join(dirpath, d))]
         depth = os.path.relpath(dirpath, root).count(os.sep) + 1
         if depth > _BROWSE_MAX_DEPTH:
             dirnames[:] = []
             continue
         for name in filenames:
-            if name.startswith("."):
+            if not _browse_visible(name, False):
                 continue
             full = os.path.join(dirpath, name)
             try:
@@ -607,6 +619,13 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def origin_ok(self):
+        """CSRF 加固：若带 Origin，必须与 Host 同源。"""
+        origin = self.headers.get("Origin", "")
+        if not origin:
+            return True
+        return urlparse(origin).netloc == self.headers.get("Host", "")
+
     def cookie(self):
         for part in self.headers.get("Cookie", "").split(";"):
             k, _, v = part.strip().partition("=")
@@ -743,8 +762,13 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, html, "text/html; charset=utf-8")
         if u.path.startswith("/static/"):
             rel = u.path[len("/static/"):]
-            path = os.path.join(STATIC_DIR, rel)
-            if not os.path.abspath(path).startswith(os.path.abspath(STATIC_DIR)) or not os.path.isfile(path):
+            path = os.path.abspath(os.path.join(STATIC_DIR, rel))
+            root = os.path.abspath(STATIC_DIR)
+            try:
+                inside = os.path.commonpath([root, path]) == root
+            except ValueError:
+                inside = False
+            if not inside or not os.path.isfile(path):
                 return self.send(404, "Not Found", "text/plain")
             ext = os.path.splitext(path)[1].lower()
             ct = {".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8",
@@ -910,7 +934,19 @@ class H(BaseHTTPRequestHandler):
         ct = UPLOAD_MIME.get(ext, "application/octet-stream")
         with open(path, "rb") as f:
             body = f.read()
-        return self.send(200, body, ct)
+        self.send_response(200)
+        self.send_header("Content-Type", ct)
+        self.send_header("Content-Length", str(len(body)))
+        # 附件下载 + nosniff + sandbox：即便上传文本/JS 也不在站点 Origin 下执行
+        self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(os.path.basename(path)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "sandbox")
+        self.send_header("Cache-Control", "private, no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except Exception:
+            pass
 
     def _parse_multipart(self, raw, boundary):
         """从原始 multipart 字节里取出第一段文件字节与文件名。"""
@@ -1316,6 +1352,8 @@ class H(BaseHTTPRequestHandler):
         return self.json({"error": "Not Found"}, 404)
 
     def do_POST(self):
+        if not self.origin_ok():
+            return self.json({"error": "Forbidden origin"}, 403)
         u = urlparse(self.path)
         user = user_from_token(self.cookie())
         self.log_visit(user)
