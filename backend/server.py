@@ -1158,6 +1158,11 @@ class H(BaseHTTPRequestHandler):
                         return emit({"type": "text", "text": json.loads(line[5:])})
                     except Exception:
                         return True
+                if line.startswith("THINK:"):
+                    try:
+                        return emit({"type": "think", "text": json.loads(line[6:])})
+                    except Exception:
+                        return True
                 if line.startswith("TOOL:"):
                     try:
                         meta = json.loads(line[5:])
@@ -1186,7 +1191,8 @@ class H(BaseHTTPRequestHandler):
                     except Exception:
                         fb = {}
                     return emit({"type": "fallback", "from": fb.get("from"),
-                                 "to": fb.get("to"), "reason": fb.get("reason")})
+                                 "to": fb.get("to"), "reason": fb.get("reason"),
+                                 "reset": bool(fb.get("reset", True))})
                 if line.startswith("RESULT:"):
                     saw_result = True
                     try:

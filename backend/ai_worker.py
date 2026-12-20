@@ -12,6 +12,7 @@ from codebuddy_agent_sdk import (
     PermissionResultAllow,
     PermissionResultDeny,
     ResultMessage,
+    StreamEvent,
     TextBlock,
     ToolResultBlock,
     ToolUseBlock,
@@ -102,11 +103,18 @@ def make_approval(ctrl_dir, req_id):
     return handler
 
 
+def emit_line(prefix, obj):
+    """逐行实时输出，flush 保证 SSE 立即可见。"""
+    print(prefix + json.dumps(obj, ensure_ascii=False, default=str), flush=True)
+
+
 async def attempt(model, prompt, resume, workdir, fork_session=False,
                   perm_mode="bypass", ctrl_dir=None, req_id=None):
-    """用指定模型跑一次，返回 (ok, retryable, lines, err_text)。
+    """用指定模型跑一次，边生成边输出，返回 (ok, retryable, err_text)。
 
-    输出行先缓冲，只有成功才由调用方打印，避免回退时把失败尝试的半截文本泄漏给前端。
+    开启 include_partial_messages 后文本由 StreamEvent 的 text_delta 逐 token 输出；
+    AssistantMessage 只负责工具块，避免文本重复。若该次尝试失败且可回退，
+    前端会收到 fallback(reset=true) 清空本轮半截输出，不会泄漏给下一个模型。
     """
     approve = perm_mode == "approve" and bool(ctrl_dir and req_id)
     options = CodeBuddyAgentOptions(
@@ -122,19 +130,19 @@ async def attempt(model, prompt, resume, workdir, fork_session=False,
         cwd=workdir,
         resume=resume,
         fork_session=fork_session,
+        include_partial_messages=True,
         max_turns=int(os.environ.get("AI_MAX_TURNS", "100")),
         persist_session=True,
     )
     tool_names = {}
-    lines = []
+    saw_result = False
 
     def emit(block):
         if isinstance(block, TextBlock) and block.text:
-            lines.append("TEXT:" + json.dumps(block.text, ensure_ascii=False))
+            emit_line("TEXT:", block.text)
         elif isinstance(block, ToolUseBlock):
             tool_names[block.id] = block.name
-            lines.append("TOOL:" + json.dumps({"name": block.name, "input": block.input},
-                                              ensure_ascii=False, default=str))
+            emit_line("TOOL:", {"name": block.name, "input": block.input})
         elif isinstance(block, ToolResultBlock):
             content = block.content
             if isinstance(content, list):
@@ -146,22 +154,32 @@ async def attempt(model, prompt, resume, workdir, fork_session=False,
                     else:
                         parts.append(str(item))
                 content = "\n".join(parts)
-            lines.append("TOOLRESULT:" + json.dumps({
+            emit_line("TOOLRESULT:", {
                 "name": tool_names.get(getattr(block, "tool_use_id", ""), "tool"),
                 "content": (content or "")[:2048],
                 "is_error": bool(block.is_error),
-            }, ensure_ascii=False, default=str))
+            })
 
     err_text = ""
     try:
         async for msg in query(prompt=prompt, options=options):
+            if isinstance(msg, StreamEvent):
+                ev = msg.event or {}
+                delta = ev.get("delta") or {}
+                if ev.get("type") == "content_block_delta":
+                    if delta.get("type") == "text_delta" and delta.get("text"):
+                        emit_line("TEXT:", delta["text"])
+                    elif delta.get("type") == "thinking_delta" and delta.get("thinking"):
+                        emit_line("THINK:", delta["thinking"])
+                continue
             if isinstance(msg, ResultMessage):
+                saw_result = True
                 usage = getattr(msg, "usage", None)
                 def _u(name):
                     if not usage:
                         return 0
                     return getattr(usage, name, 0) or 0
-                lines.append("RESULT:" + json.dumps({
+                emit_line("RESULT:", {
                     "session_id": msg.session_id,
                     "subtype": msg.subtype,
                     "is_error": msg.is_error,
@@ -177,22 +195,25 @@ async def attempt(model, prompt, resume, workdir, fork_session=False,
                         "cache_read_input_tokens": _u("cache_read_input_tokens"),
                         "cache_creation_input_tokens": _u("cache_creation_input_tokens"),
                     } if usage else None,
-                }, ensure_ascii=False))
+                })
                 if msg.is_error:
                     err_text = "; ".join(str(e) for e in (msg.errors or []))
                 continue
             blocks = getattr(msg, "content", None)
             if isinstance(blocks, list):
                 for block in blocks:
+                    # 文本已由 StreamEvent 逐 token 输出，这里跳过 TextBlock 防重复
+                    if isinstance(block, TextBlock):
+                        continue
                     emit(block)
     except Exception as exc:
         err_text = str(exc)
 
     if err_text:
-        return False, is_retryable(err_text), [], err_text
-    if not any(line.startswith("RESULT:") for line in lines):
-        return False, False, [], "AI 未返回结果"
-    return True, False, lines, err_text
+        return False, is_retryable(err_text), err_text
+    if not saw_result:
+        return False, False, "AI 未返回结果"
+    return True, False, ""
 
 
 async def main():
@@ -258,21 +279,19 @@ async def main():
     # 先试用户选择的模型；仅当它因限流/额度失败时回退到下一个可用模型。
     last_err = ""
     for i, model in enumerate(models):
-        ok, retryable, lines, err = await attempt(
+        ok, retryable, err = await attempt(
             model, prompt, resume, workdir,
             fork_session=fork_session, perm_mode=perm_mode,
             ctrl_dir=ctrl_dir, req_id=req_id,
         )
         if ok:
-            for line in lines:
-                print(line, flush=True)
             return
         last_err = err
         if not retryable or i == len(models) - 1:
             break
-        # 回退前给前端一个提示，让用户知道发生切换
+        # 回退前通知前端清空本轮半截输出，再切下一个模型
         print("FALLBACK:" + json.dumps({"from": model, "to": models[i + 1],
-                                        "reason": err[:200]}, ensure_ascii=False), flush=True)
+                                        "reason": err[:200], "reset": True}, ensure_ascii=False), flush=True)
 
     code = "MAX_TURNS" if "max turns" in last_err.lower() else "AI_ERROR"
     print("ERROR:" + json.dumps({"message": (last_err or "AI 调用失败")[:1000],

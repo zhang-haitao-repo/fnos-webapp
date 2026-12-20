@@ -79,6 +79,12 @@
 .msg-actions button.vote-on{color:#4ade80;border-color:rgba(74,222,128,.5);background:rgba(74,222,128,.12)}
 .msg-actions button.retry-btn{color:#fca5a5;border-color:rgba(248,113,113,.5);background:rgba(248,113,113,.1)}
 .msg-actions button.retry-btn:hover{background:rgba(248,113,113,.18)}
+.think-step{margin:0 0 8px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.02);font-size:11px}
+.think-step summary{cursor:pointer;padding:5px 10px;font-family:var(--mono);color:var(--muted);list-style:none}
+.think-step summary::-webkit-details-marker{display:none}
+.think-step summary::before{content:'▸ '}
+.think-step[open] summary::before{content:'▾ '}
+.think-step pre{margin:0;padding:0 10px 8px;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto}
 .tool-step.running summary{color:#fbbf24}
 .tool-step.done summary{color:#4ade80}
 .tool-step.error summary{color:#f87171}
@@ -1105,7 +1111,12 @@
     var bubble=addMessage('ai','',Date.now(),false,aiIdx);
     activeBubble=bubble;
     var body=bubble.querySelector('.body-text'),raw='',got=false,runMeta=null;
-    var sentAt=Date.now(),ttfbMs=null,sawError=false;
+    var sentAt=Date.now(),ttfbMs=null,sawError=false,thinkNode=null,thinkText='';
+    function resetTurn(){
+      raw='';got=false;ttfbMs=null;streamNode=null;thinkText='';thinkNode=null;
+      body.innerHTML='';var tools=bubble.querySelector('.tools');if(tools){tools.innerHTML='';bubble._pending=[];}
+      var old=bubble.querySelector('.think-step');if(old)old.remove();
+    }
     function paintStream(){
       streamRAF=0;
       if(streamNode)streamNode.nodeValue=raw;
@@ -1146,11 +1157,23 @@
             body.innerHTML='<span class="thinking"><i></i><i></i><i></i> '+escHtml(d.message||'排队中…')+'</span>';
           }
           else if(d.type==='text'){appendText(d.text);}
+          else if(d.type==='think'){
+            thinkText+=d.text;
+            if(!thinkNode){
+              var det=document.createElement('details');det.className='think-step';det.open=true;
+              var sm=document.createElement('summary');sm.textContent='思考过程';
+              thinkNode=document.createElement('pre');det.appendChild(sm);det.appendChild(thinkNode);
+              bubble.insertBefore(det,body);
+            }
+            thinkNode.textContent=thinkText.slice(-4000);
+            scroll();
+          }
           else if(d.type==='tool'){addTool(bubble,'tool',d.name,{input:d.input});}
           else if(d.type==='toolresult'){addTool(bubble,'toolresult',d.name,{content:d.content,is_error:d.is_error});}
           else if(d.type==='permission'){renderPermCard(bubble,d,reqId);}
           else if(d.type==='fallback'){
             modelFallback=true;applyModelLabel();
+            if(d.reset)resetTurn();
             appendText((got?'\n\n':'')+'[提示] 模型 '+d.from+' 当前不可用，已自动切换到 '+d.to+'。');
           }
           else if(d.type==='error'){
@@ -1188,6 +1211,7 @@
       if(streamRAF){cancelAnimationFrame(streamRAF);streamRAF=0;}
       body.innerHTML=got?mdRender(raw):'（无回复）';
       streamNode=null;
+      var th=bubble.querySelector('.think-step');if(th)th.open=false;
       // 分支请求失败时恢复原分支，避免后续消息错接到旧会话
       if(branchInfo&&sawError&&runMeta===null){
         curSid=branchInfo.oldSid;msgs=branchInfo.oldMsgs;branchInfo=null;
