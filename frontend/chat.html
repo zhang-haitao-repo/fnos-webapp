@@ -164,6 +164,42 @@
 .tool-step summary::before{content:'▸ '}
 .tool-step[open] summary::before{content:'▾ '}
 .tool-step pre{margin:0;padding:0 11px 10px;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto}
+.tool-step .tool-tag{font-size:9px;letter-spacing:.5px;padding:1px 6px;border-radius:4px;margin-left:6px;background:rgba(255,255,255,.08);color:var(--muted)}
+.tool-step .tool-progress{display:inline-block;width:8px;height:8px;margin-left:6px;border:2px solid rgba(251,191,36,.3);border-top-color:#fbbf24;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-1px}
+/* diff 视图 */
+.tool-diff{margin:0;padding:8px 0;font-family:var(--mono);font-size:11px;line-height:1.5;overflow:auto;max-height:220px}
+.tool-diff .dl{padding:1px 11px;white-space:pre-wrap;word-break:break-all}
+.tool-diff .add{background:rgba(74,222,128,.13);color:#9ae6b4}
+.tool-diff .del{background:rgba(248,113,113,.13);color:#fca5a5}
+.tool-diff .meta{color:#7dd3fc;background:rgba(96,165,250,.1)}
+/* 上下文状态栏 */
+.ctx-bar{display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:7px 16px;border-top:1px solid var(--line);background:rgba(0,0,0,.18);font-family:var(--mono);font-size:11px;color:var(--muted)}
+.ctx-bar b{color:var(--signal);font-weight:600}
+.ctx-bar .ctx-act{margin-left:auto;display:flex;gap:10px}
+.ctx-bar .ctx-act button{border:0;background:none;color:var(--muted);font-size:11px;font-family:var(--mono);cursor:pointer;padding:2px 4px}
+.ctx-bar .ctx-act button:hover{color:var(--txt);text-decoration:underline}
+/* 会话抽屉 */
+.chat-actions .btn.on{border-color:var(--signal);color:var(--signal);background:rgba(127,216,164,.08)}
+.session-drawer{display:none;position:absolute;top:calc(100% + 8px);right:0;z-index:40;width:340px;max-height:60vh;overflow:auto;padding:8px;background:var(--surface-2,#161c24);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.4)}
+.session-drawer.on{display:block}
+.session-drawer .sd-head{display:flex;align-items:center;gap:8px;padding:6px 8px 10px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.session-drawer .sd-head strong{font-size:13px}
+.session-drawer .sd-head .spacer{flex:1}
+.session-item{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:8px;cursor:pointer;font-size:13px;color:var(--txt)}
+.session-item:hover{background:rgba(255,255,255,.06)}
+.session-item.active{background:rgba(127,216,164,.1);color:var(--signal)}
+.session-item .si-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session-item .si-time{font-size:10px;color:var(--muted);font-family:var(--mono);flex:none}
+.session-item .si-btn{border:0;background:none;color:var(--muted);font-size:12px;cursor:pointer;padding:3px 5px;border-radius:5px;opacity:.6}
+.session-item:hover .si-btn{opacity:1}
+.session-item .si-btn:hover{color:var(--txt);background:rgba(255,255,255,.1)}
+.session-item .si-btn.danger:hover{color:#f87171}
+.session-empty{padding:18px 10px;text-align:center;color:var(--muted);font-size:12px}
+/* 编辑消息 */
+.msg-edit{width:100%;min-height:60px;padding:9px 11px;border:1px solid var(--accent);border-radius:8px;background:rgba(0,0,0,.25);color:var(--txt);font-family:inherit;font-size:14px;line-height:1.5;resize:vertical;outline:none}
+.msg-edit-actions{display:flex;gap:8px;margin-top:8px;justify-content:flex-end}
+/* 原始消息弹窗 */
+.raw-modal pre{max-height:70vh;overflow:auto;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:10px;padding:14px;font-family:var(--mono);font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
 .file-modal{max-width:720px}
 .file-modal pre{max-height:60vh;overflow:auto;background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:10px;padding:14px;font-family:var(--mono);font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-all}
 .mobile-only{display:none}
@@ -209,10 +245,15 @@
 <div class="chat-wrap">
   <div class="chat-head">
     <div><div class="tag">Admin / AI Assistant</div><h1>AI 聊天</h1></div>
-    <div class="chat-actions">
+    <div class="chat-actions" style="position:relative">
       <span class="model-pill" id="model-pill" title="免费模型不可用时自动切换到备用模型">hy4flash-free</span>
+      <button class="btn" id="sessions-btn" onclick="toggleSessions()" title="会话列表">☰ 会话</button>
       <button class="btn" onclick="clearChat()">新对话</button>
       <a href="/admin" class="btn">返回管理</a>
+      <div class="session-drawer" id="session-drawer">
+        <div class="sd-head"><strong>对话列表</strong><span class="spacer"></span><button class="btn mini" onclick="newSession()">＋ 新建</button></div>
+        <div id="session-list"><div class="session-empty">加载中…</div></div>
+      </div>
     </div>
   </div>
   <div class="chat-layout">
@@ -232,6 +273,12 @@
         <textarea id="input" placeholder="输入消息，Enter 发送，Shift+Enter 换行；可拖拽或粘贴文件"></textarea>
         <button class="btn stop" id="stop" onclick="stopChat()" title="停止生成">停止</button>
         <button class="btn btn-primary" id="send" onclick="sendChat()">发送</button>
+      </div>
+      <div class="ctx-bar" id="ctx-bar">
+        <span>会话累计 <b id="ctx-tok">0</b> tokens</span>
+        <span>费用 <b id="ctx-cost">$0</b></span>
+        <span>首字 <b id="ctx-ttfb">—</b></span>
+        <span class="ctx-act"><button onclick="showRaw()" title="查看原始消息">原始消息</button></span>
       </div>
       <div class="drop-hint" id="drop-hint">松开即可添加附件</div>
     </div>
@@ -279,6 +326,14 @@
     <h3 id="file-modal-name">文件预览</h3>
     <div class="sub" id="file-modal-sub"></div>
     <pre id="file-modal-body"></pre>
+  </div>
+</div>
+<div class="modal-mask" id="raw-modal" onclick="if(event.target===this)closeRaw()">
+  <div class="modal raw-modal" role="dialog" aria-modal="true" aria-labelledby="raw-modal-name">
+    <button class="close" type="button" aria-label="关闭" onclick="closeRaw()"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-x"/></svg></button>
+    <h3 id="raw-modal-name">原始消息</h3>
+    <div class="sub">当前会话的完整消息记录（JSON）</div>
+    <pre id="raw-modal-body"></pre>
   </div>
 </div>
 <script src="/static/vendor/xterm.min.js"></script>
@@ -496,48 +551,90 @@
     if(!v){activeBubble=null;abortCtrl=null;}
   }
 
+  // P1-2: 工具 UI —— 状态标签、进度、折叠（完成默认收起，错误默认展开）、diff 着色
+  function toolIcon(name){
+    var n=(name||'').toLowerCase();
+    if(n.indexOf('read')>=0)return '📖';
+    if(n.indexOf('write')>=0||n.indexOf('edit')>=0)return '✏️';
+    if(n.indexOf('bash')>=0||n.indexOf('shell')>=0)return '⌨️';
+    if(n.indexOf('search')>=0||n.indexOf('grep')>=0||n.indexOf('glob')>=0)return '🔍';
+    if(n.indexOf('task')>=0||n.indexOf('agent')>=0)return '🤖';
+    return '⚙';
+  }
+  function renderDiff(container,content){
+    var s=String(content||''),lines=s.split('\n');
+    var diffLines=lines.filter(function(l){return /^[-+@]/.test(l)||/^\+\+\+|^---/.test(l);});
+    if(diffLines.length<2){container.textContent=s;return;}
+    var box=document.createElement('div');box.className='tool-diff';
+    diffLines.forEach(function(l){
+      var d=document.createElement('div');d.className='dl';
+      if(/^\+\+\+|^---/.test(l))d.className+=' meta';
+      else if(l.charAt(0)==='+')d.className+=' add';
+      else if(l.charAt(0)==='-')d.className+=' del';
+      d.textContent=l;box.appendChild(d);
+    });
+    container.appendChild(box);
+  }
   function addTool(bubble,type,name,data){
     var box=bubble.querySelector('.tools'),isStart=type==='tool',isErr=type==='toolresult'&&data.is_error;
-    var d,sum,pre,label=(name||'tool'),i;
+    var d,sum,body,label=(name||'tool'),i;
     if(isStart){
-      d=document.createElement('details');d.className='tool-step running';
+      d=document.createElement('details');d.className='tool-step running';d.open=false;
       sum=document.createElement('summary');
-      sum.innerHTML='<span class="spin"></span>'+escHtml('⚙ '+label);
-      pre=document.createElement('pre');
-      pre.textContent=typeof data==='string'?data:JSON.stringify(data,null,2);
-      d.appendChild(sum);d.appendChild(pre);box.appendChild(d);
+      sum.innerHTML='<span class="tool-progress"></span>'+escHtml(toolIcon(name)+' '+label)+'<span class="tool-tag">运行中</span>';
+      body=document.createElement('pre');
+      var inp=data&&data.input;
+      body.textContent=typeof inp==='string'?inp:JSON.stringify(inp||data,null,2);
+      d.appendChild(sum);d.appendChild(body);box.appendChild(d);
       if(!bubble._pending)bubble._pending=[];
-      bubble._pending.push({d:d,sum:sum,pre:pre,name:name,done:false});
+      bubble._pending.push({d:d,sum:sum,body:body,name:name,done:false});
     }else{
       var pend=bubble._pending||[],hit=null;
       for(i=pend.length-1;i>=0;i--){if(pend[i].name===name&&!pend[i].done){hit=pend[i];hit.done=true;break;}}
-      if(hit){d=hit.d;sum=hit.sum;pre=hit.pre;}
+      if(hit){d=hit.d;sum=hit.sum;body=hit.body;}
       else{
         d=document.createElement('details');d.className='tool-step';
-        sum=document.createElement('summary');
-        pre=document.createElement('pre');
-        d.appendChild(sum);d.appendChild(pre);box.appendChild(d);
+        sum=document.createElement('summary');body=document.createElement('pre');
+        d.appendChild(sum);d.appendChild(body);box.appendChild(d);
       }
       d.className='tool-step '+(isErr?'error':'done');
-      sum.textContent=(isErr?'✗ ':'✓ ')+label+(isErr?' · 错误':'');
-      pre.textContent=typeof data.content==='string'?data.content:JSON.stringify(data.content,null,2);
-      if(isErr)d.open=true;
+      d.open=!!isErr;
+      sum.innerHTML=escHtml((isErr?'✗ ':'✓ ')+toolIcon(name)+' '+label)+(isErr?'<span class="tool-tag">错误</span>':'');
+      body.innerHTML='';
+      renderDiff(body,data.content);
     }
     scroll();
   }
 
-  // ---------- 对话历史（localStorage） ----------
-  var HIST_KEY='chat_history_v1',msgs=[],abortCtrl=null,activeBubble=null;
-  function loadMsgs(){try{return JSON.parse(localStorage.getItem(HIST_KEY)||'[]');}catch(e){return [];}}
-  function saveMsgs(){try{localStorage.setItem(HIST_KEY,JSON.stringify(msgs.slice(-100)));}catch(e){}}
+  // ---------- 对话历史（按会话分桶，localStorage） ----------
+  // 历史 key 用后端 ai_chats 的 sid（等于 SDK 真实 UUID）；无 sid 的临时会话用 'draft'。
+  var msgs=[],abortCtrl=null,activeBubble=null,curSid='draft',sessions=[],ctxTotals={tok:0,cost:0};
+  function histKey(sid){return 'chat_history_v2_'+(sid||'draft');}
+  function loadMsgs(sid){try{return JSON.parse(localStorage.getItem(histKey(sid))||'[]');}catch(e){return [];}}
+  function saveMsgs(){try{localStorage.setItem(histKey(curSid),JSON.stringify(msgs.slice(-100)));}catch(e){}}
   function stamp(ts){return new Date(ts||Date.now()).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});}
+
+  function updateCtxBar(){
+    document.getElementById('ctx-tok').textContent=ctxTotals.tok.toLocaleString();
+    document.getElementById('ctx-cost').textContent='$'+Number(ctxTotals.cost||0).toFixed(4);
+  }
+  window.showRaw=function(){
+    var box=document.getElementById('raw-modal-body');
+    box.textContent=JSON.stringify({sid:curSid,messages:msgs},null,2);
+    document.getElementById('raw-modal').classList.add('open');
+    document.querySelector('#raw-modal .close').focus();
+  };
+  window.closeRaw=function(){document.getElementById('raw-modal').classList.remove('open');};
 
   function makeActions(bubble,text,idx){
     var box=document.createElement('div');box.className='msg-actions';
     var isErr=/^\[(错误|调用失败|已停止)\]/.test(text||'');
+    var isUser=msgs[idx]&&msgs[idx].role==='user';
     var actions=isErr
       ? [['copy','复制'],['regen','重试'],['up','赞'],['down','踩']]
-      : [['copy','复制'],['regen','重新生成'],['up','赞'],['down','踩']];
+      : isUser
+        ? [['copy','复制'],['edit','编辑'],['fork','从此分叉'],['up','赞'],['down','踩']]
+        : [['copy','复制'],['regen','重新生成'],['up','赞'],['down','踩']];
     actions.forEach(function(b){
       var el=document.createElement('button');el.type='button';el.textContent=b[1];el.setAttribute('data-act',b[0]);
       if(isErr&&b[0]==='regen')el.classList.add('retry-btn');
@@ -549,12 +646,50 @@
       if(act==='copy'){
         navigator.clipboard.writeText(text).then(function(){var o=b.textContent;b.textContent='已复制';setTimeout(function(){b.textContent=o;},1200);}).catch(function(){});
       }else if(act==='regen'){regen(idx);}
+      else if(act==='edit'){editMessage(idx,bubble,box);}
+      else if(act==='fork'){forkFrom(idx);}
       else{
         var on=b.classList.toggle('vote-on'),siblings=box.querySelectorAll('button');
-        if(on){if(act==='up')siblings[3].classList.remove('vote-on');else siblings[2].classList.remove('vote-on');}
+        var up=[].slice.call(siblings).filter(function(x){return x.getAttribute('data-act')==='up';})[0];
+        var dn=[].slice.call(siblings).filter(function(x){return x.getAttribute('data-act')==='down';})[0];
+        if(on){if(act==='up'&&dn)dn.classList.remove('vote-on');else if(act==='down'&&up)up.classList.remove('vote-on');}
       }
     });
     bubble.appendChild(box);
+  }
+
+  // P1-4: 编辑用户消息后重发
+  function editMessage(idx,bubble,box){
+    var ta=document.createElement('textarea');ta.className='msg-edit';ta.value=msgs[idx].text;
+    var acts=document.createElement('div');acts.className='msg-edit-actions';
+    var cancel=document.createElement('button');cancel.type='button';cancel.className='btn';cancel.textContent='取消';
+    var ok=document.createElement('button');ok.type='button';ok.className='btn btn-primary';ok.textContent='发送';
+    acts.appendChild(cancel);acts.appendChild(ok);
+    var oldBody=bubble.querySelector('.body-text')||bubble;
+    var prevDisplay=oldBody.style.display;oldBody.style.display='none';
+    if(box)box.style.display='none';
+    bubble.appendChild(ta);bubble.appendChild(acts);ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length);
+    cancel.onclick=function(){ta.remove();acts.remove();oldBody.style.display=prevDisplay;if(box)box.style.display='';};
+    ok.onclick=function(){
+      var v=ta.value.trim();if(!v)return;
+      ta.remove();acts.remove();oldBody.style.display=prevDisplay;if(box)box.style.display='';
+      msgs[idx].text=v;oldBody.textContent=v;
+      truncateFrom(idx+1);saveMsgs();
+      sendPrompt(v,true);
+    };
+  }
+  // P1-4: 从某轮分叉——保留到该 user 消息为止，之后全部丢弃并重发
+  function forkFrom(idx){
+    var m=msgs[idx];if(!m||m.role!=='user')return;
+    if(!confirm('从这条消息开始新的分支？之后的对话将被移除。'))return;
+    truncateFrom(idx+1);saveMsgs();
+    sendPrompt(m.text,true);
+  }
+  function truncateFrom(idx){
+    msgs=msgs.slice(0,idx);
+    [].slice.call(log.querySelectorAll('[data-mi]')).forEach(function(el){
+      if(parseInt(el.getAttribute('data-mi'),10)>=idx&&el.parentNode)el.parentNode.removeChild(el);
+    });
   }
 
   function addMessage(role,text,ts,final,idx){
@@ -575,13 +710,16 @@
     return d;
   }
 
-  window.clearChat=function(){
+  // 开启新对话：清掉后端 active session，让 SDK 下次生成新 UUID；本地切到 draft 桶。
+  window.clearChat=function(){newSession();};
+  window.newSession=function(){
     if(busy)return;
-    if(!confirm('确定开启新对话？当前聊天记录会被清空。'))return;
-    fetch('/api/ai/reset',{method:'POST'}).then(function(){
-      log.innerHTML='';msgs=[];saveMsgs();clearPreviews();
+    fetch('/api/ai/chats/new',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(){
+      curSid='draft';msgs=[];ctxTotals={tok:0,cost:0};updateCtxBar();
+      log.innerHTML='';saveMsgs();clearPreviews();
       addMessage('ai','已开启新对话。',Date.now(),true);scroll();
-    });
+      loadSessions();
+    }).catch(function(){localMsg('[错误] 新建会话失败');});
   };
   function autoGrow(){input.style.height='auto';input.style.height=Math.min(input.scrollHeight,160)+'px';}
   // 中文输入法选字时的 Enter 不应发送消息：isComposing + composition 标志位双保险
@@ -652,6 +790,7 @@
     var bubble=addMessage('ai','',Date.now(),false,aiIdx);
     activeBubble=bubble;
     var body=bubble.querySelector('.body-text'),raw='',got=false,runMeta=null;
+    var sentAt=Date.now(),ttfbMs=null;
     abortCtrl=new AbortController();
     fetch('/api/ai/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:text,imageIds:imageIds||[]}),signal:abortCtrl.signal}).then(function(res){
       if(!res.ok){return res.json().catch(function(){return {};}).then(function(d){throw new Error(d.error||('HTTP '+res.status));});}
@@ -665,7 +804,7 @@
           if(ev.indexOf('data: ')!==0)continue;
           var d;try{d=JSON.parse(ev.slice(6));}catch(e){continue;}
           if(d.type==='text'){
-            if(!got){got=true;body.textContent='';}
+            if(!got){got=true;body.textContent='';ttfbMs=Date.now()-sentAt;document.getElementById('ctx-ttfb').textContent=(ttfbMs/1000).toFixed(1)+'s';}
             raw+=d.text;body.textContent=raw;
             var cur=document.createElement('span');cur.className='cursor-blink';body.appendChild(cur);
             scroll();
@@ -684,6 +823,14 @@
           }
           else if(d.type==='result'){
             var pill=document.getElementById('model-pill');if(pill&&d.model)pill.textContent=d.model;
+            // 首次 RESULT 回写真实 UUID：把 draft 历史迁移到该 sid 桶
+            if(!d.is_error&&curSid==='draft'&&d.session_id){
+              var draft=loadMsgs('draft');
+              curSid=d.session_id;
+              if(draft.length&&!loadMsgs(curSid).length){try{localStorage.setItem(histKey(curSid),JSON.stringify(draft));}catch(e){}}
+              localStorage.removeItem(histKey('draft'));
+              loadSessions();
+            }
             if(!d.is_error){runMeta=d;}
             else{raw+=(got?'\n\n':'')+'[调用失败] '+(d.errors||[]).join('; ')+'（可点下方「重试」）';got=true;body.textContent=raw;scroll();}
           }
@@ -697,11 +844,12 @@
     }).then(function(){
       body.innerHTML=got?mdRender(raw):'（无回复）';
       if(runMeta){
+        var u=runMeta.usage||{},tok=(u.input_tokens||0)+(u.output_tokens||0)+(u.cache_read_input_tokens||0)+(u.cache_creation_input_tokens||0);
+        ctxTotals.tok+=tok;ctxTotals.cost+=Number(runMeta.total_cost_usd||0);updateCtxBar();
         var m=document.createElement('div');m.className='msg-meta';
         var dur=runMeta.duration_ms?((runMeta.duration_ms/1000).toFixed(1)+'s'):'—';
-        var u=runMeta.usage||{},tok=(u.input_tokens||0)+(u.output_tokens||0);
         var cost=runMeta.total_cost_usd?('$'+Number(runMeta.total_cost_usd).toFixed(4)):'—';
-        m.innerHTML='<span>耗时 <b>'+dur+'</b></span><span>Token <b>'+(tok||'—')+'</b></span><span>费用 <b>'+cost+'</b></span>';
+        m.innerHTML='<span>耗时 <b>'+dur+'</b></span>'+(ttfbMs!=null?'<span>首字 <b>'+(ttfbMs/1000).toFixed(1)+'s</b></span>':'')+'<span>Token <b>'+(tok||'—')+'</b></span><span>费用 <b>'+cost+'</b></span>'+(runMeta.model?'<span>模型 <b>'+escHtml(runMeta.model)+'</b></span>':'');
         bubble.appendChild(m);
       }
       msgs.push({role:'assistant',text:raw,ts:Date.now()});
@@ -721,13 +869,96 @@
     sendPrompt(prompt,true);
   }
 
-  // 恢复本地历史
+  // ---------- 会话列表（P1-1） ----------
+  window.toggleSessions=function(){
+    var d=document.getElementById('session-drawer');d.classList.toggle('on');
+    document.getElementById('sessions-btn').classList.toggle('on',d.classList.contains('on'));
+    if(d.classList.contains('on'))loadSessions();
+  };
+  function fmtAgo(ts){
+    var s=(Date.now()/1000)-ts;
+    if(s<60)return '刚刚';
+    if(s<3600)return Math.floor(s/60)+'分前';
+    if(s<86400)return Math.floor(s/3600)+'时前';
+    return Math.floor(s/86400)+'天前';
+  }
+  function renderSessions(){
+    var box=document.getElementById('session-list');box.innerHTML='';
+    if(!sessions.length){box.innerHTML='<div class="session-empty">还没有会话，发一条消息开始吧</div>';return;}
+    sessions.forEach(function(s){
+      var row=document.createElement('div');row.className='session-item'+(s.sid===curSid?' active':'');
+      var nm=document.createElement('span');nm.className='si-name';nm.textContent=s.name||'新对话';
+      var tm=document.createElement('span');tm.className='si-time';tm.textContent=fmtAgo(s.updated||s.created||0);
+      var ren=document.createElement('button');ren.className='si-btn';ren.textContent='✎';ren.title='重命名';
+      ren.onclick=function(e){e.stopPropagation();renameSession(s);};
+      var del=document.createElement('button');del.className='si-btn danger';del.textContent='×';del.title='删除';
+      del.onclick=function(e){e.stopPropagation();deleteSession(s);};
+      row.appendChild(nm);row.appendChild(tm);row.appendChild(ren);row.appendChild(del);
+      bindActivate(row,'切换到会话 '+(s.name||'新对话'),function(){switchSession(s);});
+      box.appendChild(row);
+    });
+  }
+  function loadSessions(){
+    fetch('/api/ai/chats').then(function(r){return r.json();}).then(function(d){
+      sessions=(d&&d.chats)||[];renderSessions();
+    }).catch(function(){});
+  }
+  function switchSession(s){
+    if(busy)return;
+    if(s.sid===curSid){document.getElementById('session-drawer').classList.remove('on');return;}
+    fetch('/api/ai/chats/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:s.sid})})
+      .then(function(r){return r.json();}).then(function(d){
+        if(!d.ok)throw new Error(d.error||'切换失败');
+        curSid=s.sid;msgs=loadMsgs(s.sid);ctxTotals={tok:0,cost:0};updateCtxBar();
+        log.innerHTML='';msgs.forEach(function(m,i){addMessage(m.role,m.text,m.ts,true,i);});
+        if(!msgs.length)addMessage('ai','这是空会话，发一条消息开始吧。',Date.now(),true);
+        scroll();renderSessions();
+        document.getElementById('session-drawer').classList.remove('on');
+        document.getElementById('sessions-btn').classList.remove('on');
+      }).catch(function(e){localMsg('[错误] 切换会话失败：'+e.message);});
+  }
+  function renameSession(s){
+    var name=prompt('重命名会话',s.name||'新对话');if(name==null)return;
+    name=name.trim().slice(0,60);if(!name)return;
+    fetch('/api/ai/chats/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:s.sid,name:name})})
+      .then(function(r){return r.json();}).then(function(){s.name=name;renderSessions();}).catch(function(){});
+  }
+  function deleteSession(s){
+    if(!confirm('删除会话“'+(s.name||'新对话')+'”？该会话的本地记录也会清除。'))return;
+    fetch('/api/ai/chats/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:s.sid})})
+      .then(function(r){return r.json();}).then(function(d){
+        try{localStorage.removeItem(histKey(s.sid));}catch(e){}
+        sessions=sessions.filter(function(x){return x.sid!==s.sid;});
+        if(s.sid===curSid){curSid='draft';msgs=[];log.innerHTML='';addMessage('ai','已删除会话，可开启新对话。',Date.now(),true);}
+        renderSessions();loadSessions();
+      }).catch(function(){localMsg('[错误] 删除会话失败');});
+  }
+  // 点击抽屉外部关闭
+  document.addEventListener('click',function(e){
+    var d=document.getElementById('session-drawer');
+    if(d&&d.classList.contains('on')&&!e.target.closest('.chat-actions')){
+      d.classList.remove('on');document.getElementById('sessions-btn').classList.remove('on');
+    }
+  });
+
+  // 恢复当前会话本地历史：优先用后端 active sid
   (function restore(){
-    var saved=loadMsgs();if(!saved.length)return;
-    msgs=saved;log.innerHTML='';
-    msgs.forEach(function(m,i){addMessage(m.role,m.text,m.ts,true,i);});
-    scroll();
+    fetch('/api/ai/chats').then(function(r){return r.json();}).then(function(d){
+      var active=d&&d.active;
+      if(active){curSid=active;sessions=(d.chats)||[];}
+      else{loadSessions();}
+      // 迁移旧版单桶历史 chat_history_v1 -> 当前会话
+      try{
+        var legacy=localStorage.getItem('chat_history_v1');
+        if(legacy&&!loadMsgs(curSid).length){localStorage.setItem(histKey(curSid),legacy);localStorage.removeItem('chat_history_v1');}
+      }catch(e){}
+      var saved=loadMsgs(curSid);
+      if(saved.length){msgs=saved;log.innerHTML='';msgs.forEach(function(m,i){addMessage(m.role,m.text,m.ts,true,i);});scroll();}
+    }).catch(function(){
+      var saved=loadMsgs('draft');if(saved.length){msgs=saved;log.innerHTML='';msgs.forEach(function(m,i){addMessage(m.role,m.text,m.ts,true,i);});scroll();}
+    });
   })();
+  updateCtxBar();
 
   // ---------- 布局持久化 ----------
   var LAYOUT_KEY='chat_layout_v1';

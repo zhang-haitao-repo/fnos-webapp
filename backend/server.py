@@ -193,7 +193,7 @@ def rate_ok(ip, limit=8, window=300):
     return n < limit
 
 def record_ai_use(uid):
-    """限免模型不限制调用次数，仅记录用量便于审计（保留最近 24 小时）。"""
+    """记录用量便于审计（保留最近 24 小时）。"""
     now = time.time()
     with db() as c:
         c.execute("DELETE FROM ai_usage WHERE ts<?", (now - 86400,))
@@ -866,10 +866,11 @@ class H(BaseHTTPRequestHandler):
         data = self.json_body()
         uid = user["id"]
         if path == "/api/ai/chats/new":
-            sid = secrets.token_hex(16)
-            name = (data.get("name") or "新对话").strip()[:60] or "新对话"
-            create_ai_chat(uid, sid, name)
-            return self.json({"ok": True, "sid": sid, "name": name})
+            # SDK 的会话 id 是它自己生成的 UUID，不能伪造（resume 不存在的 id 会失败）。
+            # 因此"新建对话"= 清空当前 active session，让下次请求由 SDK 创建新会话，
+            # 首次 RESULT 回来时 ensure_ai_chat 会用真实 UUID 建列表记录。
+            clear_ai_session(uid)
+            return self.json({"ok": True, "sid": None})
         sid = data.get("sid") or ""
         if not sid:
             return self.json({"error": "Missing sid"}, 400)
