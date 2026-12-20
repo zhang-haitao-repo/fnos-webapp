@@ -932,7 +932,8 @@ class H(BaseHTTPRequestHandler):
                 p = self._upload_path(user["id"], fid if isinstance(fid, str) else "")
                 if p and os.path.isfile(p):
                     image_paths.append(p)
-            payload = json.dumps({"prompt": prompt, "session_id": sid,
+            wanted_model = data.get("model") if data.get("model") in ("hy4flash-free", "hy4flash") else None
+            payload = json.dumps({"prompt": prompt, "session_id": sid, "model": wanted_model,
                                   "workdir": AI_WORKDIR, "images": image_paths}, ensure_ascii=False)
             try:
                 proc = subprocess.Popen(

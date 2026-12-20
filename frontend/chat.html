@@ -9,9 +9,23 @@
 <style>
 .chat-wrap{max-width:1340px;margin:0 auto;padding:32px 24px 40px}
 .chat-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:22px}
-.chat-head h1{font-size:1.75rem;letter-spacing:-.025em;font-weight:600}
+.chat-head h1{font-size:1.75rem;letter-spacing:-.025em;font-weight:600;margin-bottom:2px}
+.chat-sub{font-size:12px;color:var(--muted);font-family:var(--mono)}
 .chat-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.model-pill{font-family:var(--mono);font-size:.75rem;padding:7px 13px;border-radius:100px;border:1px solid rgba(127,216,164,.35);color:var(--signal);background:rgba(127,216,164,.07)}
+.model-pill{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:.75rem;padding:7px 13px;border-radius:100px;border:1px solid rgba(127,216,164,.35);color:var(--signal);background:rgba(127,216,164,.07);cursor:pointer;white-space:nowrap;transition:border-color .16s,background .16s}
+.model-pill:hover{border-color:var(--signal);background:rgba(127,216,164,.14)}
+.model-pill .caret{font-size:9px;opacity:.7;transition:transform .16s}
+.model-pill.open .caret{transform:rotate(180deg)}
+.model-pill.fallback{border-color:rgba(251,191,36,.5);color:#fbbf24;background:rgba(251,191,36,.08)}
+.model-menu{display:none;position:absolute;top:calc(100% + 8px);left:0;z-index:50;min-width:230px;padding:6px;background:var(--surface-2,#161c24);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.45)}
+.model-menu.on{display:block}
+.model-menu .mm-head{padding:6px 10px 8px;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+.model-opt{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--txt);padding:9px 10px;border-radius:8px;cursor:pointer;font-size:13px}
+.model-opt:hover{background:rgba(255,255,255,.07)}
+.model-opt.sel{background:rgba(127,216,164,.1);color:var(--signal)}
+.model-opt .mo-name{font-family:var(--mono);font-weight:600}
+.model-opt .mo-desc{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.model-opt.sel .mo-desc{color:rgba(127,216,164,.7)}
 .chat-layout{display:flex;gap:0;align-items:stretch;height:calc(100dvh - 150px);min-height:520px}
 .chat-card{flex:1;min-width:0;padding:0;overflow:hidden;display:flex;flex-direction:column}
 .chat-log{flex:1;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:16px}
@@ -227,7 +241,9 @@
   .chat-head h1{font-size:23px}
   .chat-actions{width:100%;gap:8px}
   .chat-actions .btn{padding:9px 13px;font-size:12px;min-height:40px}
-  .model-pill{font-size:11px;padding:6px 11px}
+  .model-pill{font-size:11px;padding:9px 12px;min-height:40px}
+  .model-menu{left:auto;right:0;min-width:220px}
+  .chat-sub{font-size:11px}
   .chat-card{height:calc(100dvh - 224px);min-height:380px}
   .chat-log{padding:14px 12px;gap:11px}
   .chat-log .msg{max-width:94%;font-size:13px;padding:10px 12px}
@@ -267,9 +283,16 @@
 <div class="grid-bg"></div>
 <div class="chat-wrap">
   <div class="chat-head">
-    <div><div class="tag">Admin / AI Assistant</div><h1>AI 聊天</h1></div>
+    <div><div class="tag">Admin / AI Assistant</div><h1>AI 聊天</h1><div class="chat-sub" id="chat-sub">默认 hy4flash-free · 点击模型标签可切换</div></div>
     <div class="chat-actions" style="position:relative">
-      <span class="model-pill" id="model-pill" title="免费模型不可用时自动切换到备用模型">hy4flash-free</span>
+      <div style="position:relative">
+        <button class="model-pill" id="model-pill" onclick="toggleModelMenu()" title="选择模型" aria-haspopup="true" aria-expanded="false"><span id="model-label">hy4flash-free</span><span class="caret">▾</span></button>
+        <div class="model-menu" id="model-menu">
+          <div class="mm-head">选择模型</div>
+          <button type="button" class="model-opt sel" data-model="hy4flash-free" onclick="pickModel('hy4flash-free')"><span class="mo-name">hy4flash-free</span><span class="mo-desc">免费 · 额度不足时自动回退</span></button>
+          <button type="button" class="model-opt" data-model="hy4flash" onclick="pickModel('hy4flash')"><span class="mo-name">hy4flash</span><span class="mo-desc">稳定 · 不受免费额度限制</span></button>
+        </div>
+      </div>
       <button class="btn" id="sessions-btn" onclick="toggleSessions()" title="会话列表">☰ 会话</button>
       <button class="btn" onclick="clearChat()">新对话</button>
       <a href="/admin" class="btn">返回管理</a>
@@ -281,7 +304,7 @@
   </div>
   <div class="chat-layout">
     <div class="card chat-card">
-      <div class="chat-log" id="log"><div class="msg ai"><span class="who">assistant</span>你好，我是你的私人助手。默认使用 hy4flash-free（免费），不可用时会自动切换到 hy4flash。有什么可以帮你？</div></div>
+      <div class="chat-log" id="log"><div class="msg ai"><span class="who">assistant</span>你好，我是你的私人助手。点击右上角模型标签可随时在「免费」与「稳定」模型间切换，当前模型不可用时会自动回退。有什么可以帮你？</div></div>
       <div class="chat-bar">
         <input type="file" id="file" multiple hidden>
         <div class="attach-wrap">
@@ -368,6 +391,39 @@
   var attachMenu=document.getElementById('attach-menu'),dropHint=document.getElementById('drop-hint');
   var sidePanel=document.getElementById('side-panel'),sideBody=document.getElementById('side-body');
   var MAX_ATTACH=6;
+
+  // ---------- 模型选择（主动选择 + 失败回退提示） ----------
+  var MODEL_KEY='chat_model_v1',selectedModel='hy4flash-free',modelFallback=false;
+  try{var sm=localStorage.getItem(MODEL_KEY);if(sm==='hy4flash-free'||sm==='hy4flash')selectedModel=sm;}catch(e){}
+  function applyModelLabel(){
+    var label=document.getElementById('model-label'),pill=document.getElementById('model-pill');
+    var desc=selectedModel==='hy4flash'?'稳定模型 · 不受免费额度限制':'免费模型 · 额度不足时自动回退';
+    if(label)label.textContent=modelFallback?(selectedModel+' → 回退'):selectedModel;
+    if(pill){pill.classList.toggle('fallback',!!modelFallback);pill.title='当前模型：'+selectedModel+'（点击切换）';}
+    var sub=document.getElementById('chat-sub');if(sub)sub.textContent=desc+' · 点击模型标签可切换';
+  }
+  window.toggleModelMenu=function(){
+    if(busy)return;
+    var m=document.getElementById('model-menu'),p=document.getElementById('model-pill');
+    m.classList.toggle('on');p.classList.toggle('open',m.classList.contains('on'));
+    p.setAttribute('aria-expanded',m.classList.contains('on')?'true':'false');
+  };
+  window.pickModel=function(model){
+    if(busy)return;
+    selectedModel=model;modelFallback=false;
+    try{localStorage.setItem(MODEL_KEY,model);}catch(e){}
+    var opts=document.querySelectorAll('.model-opt');
+    for(var i=0;i<opts.length;i++)opts[i].classList.toggle('sel',opts[i].getAttribute('data-model')===model);
+    applyModelLabel();
+    document.getElementById('model-menu').classList.remove('on');
+    document.getElementById('model-pill').classList.remove('open');
+  };
+  document.addEventListener('click',function(e){
+    var m=document.getElementById('model-menu');
+    if(m&&m.classList.contains('on')&&!e.target.closest('#model-menu')&&!e.target.closest('#model-pill')){
+      m.classList.remove('on');document.getElementById('model-pill').classList.remove('open');
+    }
+  });
 
   // “＋”菜单
   window.toggleAttachMenu=function(){if(attachMenu)attachMenu.classList.toggle('on');};
@@ -769,8 +825,8 @@
       }else if(cmd==='/clear'||cmd==='/new'){
         clearChat();
       }else if(cmd==='/status'){
-        var pill=document.querySelector('.model-pill');
-        localMsg('**状态**\n\n- 模型：'+(pill?pill.textContent.trim():'未知')+'\n- 消息数：'+msgs.length+'\n- 当前运行中：'+(busy?'是':'否'));
+        var lab=document.getElementById('model-label');
+        localMsg('**状态**\n\n- 选择模型：'+selectedModel+'\n- 当前显示：'+(lab?lab.textContent.trim():'未知')+'\n- 会话：'+(curSid||'draft')+'\n- 消息数：'+msgs.length+'\n- 当前运行中：'+(busy?'是':'否'));
       }else{
         localMsg('未知命令 `'+cmd+'`。输入 `/help` 查看可用命令。');
       }
@@ -815,8 +871,10 @@
     activeBubble=bubble;
     var body=bubble.querySelector('.body-text'),raw='',got=false,runMeta=null;
     var sentAt=Date.now(),ttfbMs=null;
+    // 每次新请求以用户选择的模型为准，清掉上一次的回退显示
+    modelFallback=false;applyModelLabel();
     abortCtrl=new AbortController();
-    fetch('/api/ai/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:text,imageIds:imageIds||[]}),signal:abortCtrl.signal}).then(function(res){
+    fetch('/api/ai/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:text,imageIds:imageIds||[],model:selectedModel}),signal:abortCtrl.signal}).then(function(res){
       if(!res.ok){return res.json().catch(function(){return {};}).then(function(d){throw new Error(d.error||('HTTP '+res.status));});}
       var reader=res.body.getReader(),dec=new TextDecoder(),buf='';
       function pump(){return reader.read().then(function(r){
@@ -836,8 +894,8 @@
           else if(d.type==='tool'){addTool(bubble,'tool',d.name,{input:d.input});}
           else if(d.type==='toolresult'){addTool(bubble,'toolresult',d.name,{content:d.content,is_error:d.is_error});}
           else if(d.type==='fallback'){
-            var pill=document.getElementById('model-pill');if(pill&&d.to)pill.textContent=d.to;
-            raw+=(got?'\n\n':'')+'[提示] 免费模型 '+d.from+' 当前不可用，已自动切换到 '+d.to+'。';got=true;body.textContent=raw;scroll();
+            modelFallback=true;applyModelLabel();
+            raw+=(got?'\n\n':'')+'[提示] 模型 '+d.from+' 当前不可用，已自动切换到 '+d.to+'。';got=true;body.textContent=raw;scroll();
           }
           else if(d.type==='error'){
             var hint=d.code==='BUSY'?'（AI 正忙，可点下方「重试」）'
@@ -846,7 +904,8 @@
             raw+=(got?'\n\n':'')+'[错误] '+d.message+(hint?' '+hint:'');got=true;body.textContent=raw;scroll();
           }
           else if(d.type==='result'){
-            var pill=document.getElementById('model-pill');if(pill&&d.model)pill.textContent=d.model;
+            // 仅当实际模型与用户选择不一致时标记回退（fallback 事件已标记）
+            if(d.model&&d.model!==selectedModel){modelFallback=true;applyModelLabel();}
             // 首次 RESULT 回写真实 UUID：把 draft 历史迁移到该 sid 桶
             if(!d.is_error&&curSid==='draft'&&d.session_id){
               var draft=loadMsgs('draft');
@@ -1279,7 +1338,13 @@
   };
 
   // ---------- 初始化 ----------
-  fetch('/api/ai/status').then(function(r){return r.json();}).then(function(d){if(d&&d.model){document.getElementById('model-pill').textContent=d.model;}}).catch(function(){});
+  // 初始化模型选择器：恢复本地选择（status 仅用于确认可用模型列表）
+  (function initModel(){
+    var opts=document.querySelectorAll('.model-opt');
+    for(var i=0;i<opts.length;i++)opts[i].classList.toggle('sel',opts[i].getAttribute('data-model')===selectedModel);
+    applyModelLabel();
+  })();
+  fetch('/api/ai/status').then(function(r){return r.json();}).catch(function(){});
   fetch('/api/me').then(function(r){return r.json();}).then(function(d){
     termAllowed=!!(d&&d.is_owner);
     if(!termAllowed){document.getElementById('shell-box').style.display='none';document.getElementById('shell-denied').style.display='block';}

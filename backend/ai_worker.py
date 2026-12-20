@@ -15,8 +15,9 @@ from codebuddy_agent_sdk import (
     query,
 )
 
-# 优先用免费模型，仅当免费模型不可用（限流/额度耗尽）时才回退到 hy4flash。
+# 可用模型白名单。默认免费优先；前端可指定首选模型，失败时回退到另一个。
 MODELS = ["hy4flash-free", "hy4flash"]
+DEFAULT_MODEL = "hy4flash-free"
 CLI = "/home/zht/webapp/data/codebuddy-home/.local/bin/codebuddy"
 WORKDIR = "/home/zht/codebuddy-work"
 # 隔离环境的 token 会被 CLI 重写成普通文件（rename 覆盖，软链接会被冲掉），
@@ -150,6 +151,9 @@ async def main():
     prompt = (payload.get("prompt") or "").strip()
     resume = payload.get("session_id") or None
     workdir = payload.get("workdir") or os.environ.get("CODEBUDDY_WORKDIR") or WORKDIR
+    # 前端指定的首选模型（白名单校验），失败时回退到另一个可用模型。
+    wanted = (payload.get("model") or "").strip()
+    models = ([wanted] + [m for m in MODELS if m != wanted]) if wanted in MODELS else list(MODELS)
     if not prompt:
         print("ERROR:" + json.dumps({"message": "empty prompt"}, ensure_ascii=False), flush=True)
         return
@@ -180,19 +184,19 @@ async def main():
 
     sync_token()
 
-    # 先试免费模型；仅当它因限流/额度失败时回退到备用模型。
+    # 先试用户选择的模型；仅当它因限流/额度失败时回退到下一个可用模型。
     last_err = ""
-    for i, model in enumerate(MODELS):
+    for i, model in enumerate(models):
         ok, retryable, lines, err = await attempt(model, prompt, resume, workdir)
         if ok:
             for line in lines:
                 print(line, flush=True)
             return
         last_err = err
-        if not retryable or i == len(MODELS) - 1:
+        if not retryable or i == len(models) - 1:
             break
         # 回退前给前端一个提示，让用户知道发生切换
-        print("FALLBACK:" + json.dumps({"from": model, "to": MODELS[i + 1],
+        print("FALLBACK:" + json.dumps({"from": model, "to": models[i + 1],
                                         "reason": err[:200]}, ensure_ascii=False), flush=True)
 
     code = "MAX_TURNS" if "max turns" in last_err.lower() else "AI_ERROR"
