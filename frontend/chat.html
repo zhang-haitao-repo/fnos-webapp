@@ -222,20 +222,43 @@
   .term-keys button{min-width:44px}
 }
 @media(max-width:640px){
-  .chat-wrap{padding:24px 14px}
-  .chat-head{margin-bottom:16px}
-  .chat-head h1{font-size:24px}
+  .chat-wrap{padding:calc(20px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}
+  .chat-head{margin-bottom:14px;gap:12px}
+  .chat-head h1{font-size:23px}
   .chat-actions{width:100%;gap:8px}
-  .chat-actions .btn{padding:8px 14px;font-size:12px}
+  .chat-actions .btn{padding:9px 13px;font-size:12px;min-height:40px}
   .model-pill{font-size:11px;padding:6px 11px}
-  .chat-card{height:calc(100dvh - 230px);min-height:400px}
-  .chat-log{padding:16px 14px;gap:12px}
-  .chat-log .msg{max-width:92%;font-size:13px;padding:11px 13px}
-  .chat-bar{padding:12px;gap:9px}
-  .chat-bar textarea{font-size:14px;min-height:44px}
-  .chat-bar .btn{padding:12px 16px;font-size:13px;white-space:nowrap}
-  .chat-note{font-size:11px}
+  .chat-card{height:calc(100dvh - 224px);min-height:380px}
+  .chat-log{padding:14px 12px;gap:11px}
+  .chat-log .msg{max-width:94%;font-size:13px;padding:10px 12px}
+  .msg .who{font-size:11px}
+  .chat-bar{padding:10px;gap:7px;flex-wrap:wrap}
+  .chat-bar textarea{font-size:16px;min-height:46px;flex-basis:100%;order:1}
+  .chat-bar .btn{padding:11px 14px;font-size:13px;white-space:nowrap;min-height:44px}
+  .chat-bar .attach-wrap{order:2}
+  .chat-bar .attach-previews{order:3;flex:1;min-width:0}
+  .chat-bar #send{order:4;margin-left:auto}
+  .chat-bar #stop{order:5}
+  .chat-bar.busy #send{display:none}
+  .chat-bar.busy #stop{flex:1}
+  .attach-menu{bottom:calc(100% + 6px)}
+  .ctx-bar{gap:6px 12px;padding:8px 12px;font-size:10px}
+  .ctx-bar .ctx-act{margin-left:auto;gap:12px}
+  .ctx-bar .ctx-act button{min-height:32px;padding:4px 6px}
+  .chat-note{font-size:10px;line-height:1.5}
   .side-panel{height:400px}
+  /* 会话抽屉：窄屏改为底部弹出面板 */
+  .session-drawer{position:fixed;left:0;right:0;top:auto;bottom:0;width:100%;max-height:72dvh;border-radius:16px 16px 0 0;border-bottom:0;padding-bottom:calc(10px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px rgba(0,0,0,.5)}
+  .session-drawer .sd-head{padding:12px 10px}
+  .session-item{min-height:48px;padding:11px 10px}
+  .session-item .si-btn{min-width:40px;min-height:40px;opacity:1;font-size:15px}
+  .session-item .si-time{font-size:11px}
+  .tool-diff{max-height:180px}
+  .msg-actions button{min-height:40px;padding:6px 12px}
+  .msg-edit{font-size:16px}
+  .modal-mask{padding:12px}
+  .modal{padding:22px 18px;max-height:88dvh;overflow:auto}
+  .raw-modal pre,.file-modal pre{max-height:60dvh}
 }
 </style>
 </head>
@@ -547,6 +570,7 @@
   function fmtSize(n){return n<1024?n+' B':(n/1024).toFixed(1)+' KB';}
   function setBusy(v){
     busy=v;btn.disabled=v;btn.textContent=v?'处理中':'发送';input.disabled=v;
+    var bar=document.querySelector('.chat-bar');if(bar)bar.classList.toggle('busy',v);
     document.getElementById('stop').classList.toggle('on',v);
     if(!v){activeBubble=null;abortCtrl=null;}
   }
