@@ -34,11 +34,20 @@ AI_SEMAPHORE = threading.Semaphore(1)
 AI_TIMEOUT = 180
 AI_WORKDIR = "/home/zht/codebuddy-work"
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
-UPLOAD_MAX = 4 * 1024 * 1024  # 单图 4MB
+UPLOAD_MAX = 10 * 1024 * 1024  # 单文件 10MB
 UPLOAD_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-               ".gif": "image/gif", ".webp": "image/webp"}
-UPLOAD_MAGIC = [(b"\x89PNG\r\n\x1a\n", ".png"), (b"\xff\xd8\xff", ".jpg"),
-                (b"GIF87a", ".gif"), (b"GIF89a", ".gif")]  # webp 用 RIFF 特判
+               ".gif": "image/gif", ".webp": "image/webp",
+               ".pdf": "application/pdf", ".txt": "text/plain; charset=utf-8",
+               ".md": "text/markdown; charset=utf-8", ".csv": "text/csv; charset=utf-8",
+               ".json": "application/json", ".log": "text/plain; charset=utf-8",
+               ".py": "text/x-python; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+               ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+               ".xml": "application/xml", ".yaml": "text/yaml; charset=utf-8",
+               ".yml": "text/yaml; charset=utf-8", ".zip": "application/zip",
+               ".svg": "image/svg+xml"}
+# 危险扩展名一律拒绝，防止上传可执行脚本
+UPLOAD_DENY = {".exe", ".sh", ".bash", ".bat", ".cmd", ".ps1", ".dll", ".so",
+               ".bin", ".php", ".jsp", ".asp", ".pyc", ".jar"}
 # 文件栏浏览范围：zht 用户主目录
 HOME_DIR = "/home/zht"
 # 交互式终端：持久 PTY 会话
@@ -770,7 +779,8 @@ class H(BaseHTTPRequestHandler):
     def _upload_path(self, uid, fid):
         """校验 id 归属并返回文件路径，防越权与路径穿越。"""
         fid = fid or ""
-        if not re.fullmatch(r"[0-9a-f]{32}(\.(png|jpg|jpeg|gif|webp))?", fid):
+        allowed = "|".join(re.escape(e.lstrip(".")) for e in UPLOAD_MIME)
+        if not re.fullmatch(r"[0-9a-f]{32}(\.(" + allowed + r"))?", fid):
             return None
         path = os.path.join(UPLOAD_DIR, str(uid), fid)
         base = os.path.abspath(os.path.join(UPLOAD_DIR, str(uid)))
@@ -819,12 +829,12 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
             return self.json({"error": "Bad length"}, 400)
         if n <= 0 or n > UPLOAD_MAX + 8192:
-            return self.json({"error": "图片太大（上限 4MB）"}, 413)
+            return self.json({"error": "文件太大（上限 10MB）"}, 413)
         raw = self.rfile.read(n)
         name, data = self._parse_multipart(raw, boundary)
         if not data:
             return self.json({"error": "No file"}, 400)
-        # 魔数校验真实类型，不信任扩展名
+        # 图片用魔数校验真实类型；其他文件按扩展名白名单，拒绝危险类型
         ext = None
         if data.startswith(b"\x89PNG\r\n\x1a\n"):
             ext = ".png"
@@ -834,8 +844,11 @@ class H(BaseHTTPRequestHandler):
             ext = ".gif"
         elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
             ext = ".webp"
-        if not ext:
-            return self.json({"error": "仅支持 PNG/JPG/GIF/WEBP"}, 400)
+        else:
+            client_ext = os.path.splitext(name)[1].lower()
+            if client_ext in UPLOAD_DENY or client_ext not in UPLOAD_MIME:
+                return self.json({"error": "不支持的文件类型"}, 400)
+            ext = client_ext
         fid = secrets.token_hex(16)
         daydir = os.path.join(UPLOAD_DIR, str(user["id"]))
         os.makedirs(daydir, exist_ok=True)
@@ -844,7 +857,8 @@ class H(BaseHTTPRequestHandler):
             f.write(data)
         return self.json({"ok": True, "id": fid + ext,
                           "url": "/api/ai/upload/" + fid + ext,
-                          "name": name[:80]})
+                          "name": name[:80], "size": len(data),
+                          "type": "image" if ext in (".png", ".jpg", ".jpeg", ".gif", ".webp") else "file"})
 
     def handle_chat_api(self, path, user):
         if not user or not is_admin(user):
@@ -913,7 +927,7 @@ class H(BaseHTTPRequestHandler):
                 touch_ai_chat(user["id"], sid)
             # 校验图片归属当前用户，防越权读取他人上传
             image_paths = []
-            for fid in (data.get("imageIds") or [])[:4]:
+            for fid in (data.get("imageIds") or [])[:6]:
                 p = self._upload_path(user["id"], fid if isinstance(fid, str) else "")
                 if p and os.path.isfile(p):
                     image_paths.append(p)

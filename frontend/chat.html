@@ -26,14 +26,25 @@
 .chat-bar textarea{flex:1;min-height:48px;max-height:160px;resize:none;overflow-y:auto;padding:13px 15px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--txt);font-family:inherit;font-size:.9375rem;line-height:1.5;outline:none}
 .chat-bar textarea:focus{border-color:var(--accent)}
 .chat-bar .btn{padding:13px 22px}
-.chat-bar .btn.attach{padding:13px 14px;white-space:nowrap}
+.chat-bar .btn.attach{padding:13px 15px;white-space:nowrap;font-size:16px;line-height:1}
+.attach-wrap{position:relative}
+.attach-menu{display:none;position:absolute;bottom:calc(100% + 8px);left:0;z-index:20;min-width:150px;padding:6px;background:var(--surface-2,#1c2230);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.attach-menu.on{display:block}
+.attach-menu button{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--txt);font-size:13px;padding:9px 11px;border-radius:7px;cursor:pointer}
+.attach-menu button:hover{background:rgba(255,255,255,.07)}
 .attach-previews{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .attach-previews:empty{display:none}
-.thumb{position:relative;width:52px;height:52px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.thumb{position:relative;display:flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:rgba(255,255,255,.03)}
 .thumb img{width:100%;height:100%;object-fit:cover;display:block}
-.thumb .rm{position:absolute;top:0;right:0;width:18px;height:18px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:12px;line-height:18px;text-align:center;cursor:pointer;border-radius:0 0 0 6px}
+.thumb .ficon{font-size:22px}
+.thumb .fname{position:absolute;bottom:0;left:0;right:0;font-size:9px;background:rgba(0,0,0,.65);color:#fff;padding:2px 3px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thumb .rm{position:absolute;top:0;right:0;width:18px;height:18px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:12px;line-height:18px;text-align:center;cursor:pointer;border-radius:0 0 0 6px;z-index:2}
+.drop-hint{display:none;position:absolute;inset:0;z-index:30;align-items:center;justify-content:center;background:rgba(10,14,20,.85);border:2px dashed var(--accent);border-radius:12px;color:var(--txt);font-size:16px;pointer-events:none}
+.drop-hint.on{display:flex}
 .msg-imgs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .msg-imgs img{max-width:160px;max-height:120px;border-radius:8px;border:1px solid var(--line);display:block}
+.file-chip{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.04);color:var(--txt);font-size:12px;text-decoration:none;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-chip:hover{border-color:var(--accent2)}
 .chat-bar .btn.stop{display:none}
 .chat-bar .btn.stop.on{display:inline-flex}
 .chat-note{font-size:12px;color:var(--muted);margin-top:12px;line-height:1.6}
@@ -208,13 +219,21 @@
     <div class="card chat-card">
       <div class="chat-log" id="log"><div class="msg ai"><span class="who">assistant</span>你好，我是你的私人助手。本聊天仅使用限免模型，不消耗积分。有什么可以帮你？</div></div>
       <div class="chat-bar">
-        <input type="file" id="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
-        <button class="btn attach" id="attach" onclick="document.getElementById('file').click()" title="上传图片">＋图</button>
+        <input type="file" id="file" multiple hidden>
+        <div class="attach-wrap">
+          <button class="btn attach" id="attach" onclick="toggleAttachMenu()" title="添加附件">＋</button>
+          <div class="attach-menu" id="attach-menu">
+            <button type="button" onclick="pickFile('image')">🖼️ 上传图片</button>
+            <button type="button" onclick="pickFile('all')">📎 上传文件</button>
+            <button type="button" onclick="pasteHint()">📋 粘贴截图</button>
+          </div>
+        </div>
         <div class="attach-previews" id="previews"></div>
-        <textarea id="input" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+        <textarea id="input" placeholder="输入消息，Enter 发送，Shift+Enter 换行；可拖拽或粘贴文件"></textarea>
         <button class="btn stop" id="stop" onclick="stopChat()" title="停止生成">停止</button>
         <button class="btn btn-primary" id="send" onclick="sendChat()">发送</button>
       </div>
+      <div class="drop-hint" id="drop-hint">松开即可添加附件</div>
     </div>
     <div class="side-resizer" id="side-resizer" title="拖拽调整宽度"></div>
     <aside class="side-panel card" id="side-panel">
@@ -268,23 +287,65 @@
 (function(){
   var log=document.getElementById('log'),input=document.getElementById('input'),btn=document.getElementById('send'),busy=false;
   var fileInput=document.getElementById('file'),previews=document.getElementById('previews'),pendingImages=[];
+  var attachMenu=document.getElementById('attach-menu'),dropHint=document.getElementById('drop-hint');
   var sidePanel=document.getElementById('side-panel'),sideBody=document.getElementById('side-body');
+  var MAX_ATTACH=6;
 
-  // 图片选择：本地缩略图预览（objectURL，绝不用 innerHTML 拼用户数据），发送前上传
-  if(fileInput)fileInput.addEventListener('change',function(){
-    [].slice.call(fileInput.files).slice(0,4-pendingImages.length).forEach(function(f){
-      if(!/^image\/(png|jpeg|gif|webp)$/.test(f.type))return;
-      var url=URL.createObjectURL(f);
-      var item={file:f,url:url,id:null,err:null};
+  // “＋”菜单
+  window.toggleAttachMenu=function(){if(attachMenu)attachMenu.classList.toggle('on');};
+  window.pickFile=function(kind){
+    if(!fileInput)return;
+    fileInput.accept=kind==='image'?'image/png,image/jpeg,image/gif,image/webp':'';
+    attachMenu.classList.remove('on');
+    fileInput.click();
+  };
+  window.pasteHint=function(){attachMenu.classList.remove('on');input.focus();localMsg('提示：按 **Ctrl+V**（Mac 为 ⌘V）可直接粘贴剪贴板中的截图。');};
+  document.addEventListener('click',function(e){
+    if(attachMenu&&!e.target.closest('.attach-wrap'))attachMenu.classList.remove('on');
+  });
+
+  // 通用附件：图片显示缩略图，其他文件显示卡片；绝不用 innerHTML 拼用户数据
+  function addFiles(files){
+    [].slice.call(files).slice(0,MAX_ATTACH-pendingImages.length).forEach(function(f){
+      if(f.size>10*1024*1024){localMsg('[错误] “'+f.name+'” 超过 10MB，已跳过。');return;}
+      var isImage=/^image\/(png|jpeg|gif|webp)$/.test(f.type);
+      var url=isImage?URL.createObjectURL(f):'';
+      var item={file:f,url:url,id:null,err:null,isImage:isImage};
       pendingImages.push(item);
       var box=document.createElement('div');box.className='thumb';
-      var img=document.createElement('img');img.src=url;img.alt=f.name;box.appendChild(img);
+      if(isImage){
+        var img=document.createElement('img');img.src=url;img.alt=f.name;box.appendChild(img);
+      }else{
+        var ic=document.createElement('span');ic.className='ficon';ic.textContent='📄';box.appendChild(ic);
+        var nm=document.createElement('span');nm.className='fname';nm.textContent=f.name;box.appendChild(nm);
+      }
       var rm=document.createElement('button');rm.className='rm';rm.type='button';rm.textContent='×';rm.title='移除';
-      rm.onclick=function(){URL.revokeObjectURL(url);pendingImages=pendingImages.filter(function(x){return x!==item;});box.remove();};
+      rm.onclick=function(){if(url)URL.revokeObjectURL(url);pendingImages=pendingImages.filter(function(x){return x!==item;});box.remove();};
       box.appendChild(rm);previews.appendChild(box);
     });
-    fileInput.value='';
+  }
+  if(fileInput)fileInput.addEventListener('change',function(){addFiles(fileInput.files);fileInput.value='';});
+
+  // 拖拽文件到聊天区
+  var chatCard=document.querySelector('.chat-card');
+  if(chatCard){
+    var dragDepth=0;
+    chatCard.addEventListener('dragenter',function(e){e.preventDefault();dragDepth++;if(dropHint)dropHint.classList.add('on');});
+    chatCard.addEventListener('dragover',function(e){e.preventDefault();});
+    chatCard.addEventListener('dragleave',function(e){e.preventDefault();dragDepth--;if(dragDepth<=0){dragDepth=0;if(dropHint)dropHint.classList.remove('on');}});
+    chatCard.addEventListener('drop',function(e){
+      e.preventDefault();dragDepth=0;if(dropHint)dropHint.classList.remove('on');
+      if(e.dataTransfer&&e.dataTransfer.files)addFiles(e.dataTransfer.files);
+    });
+  }
+  // Ctrl+V 粘贴截图
+  input.addEventListener('paste',function(e){
+    var items=e.clipboardData&&e.clipboardData.items;if(!items)return;
+    var imgs=[];
+    [].slice.call(items).forEach(function(it){if(it.type.indexOf('image/')===0){var f=it.getAsFile();if(f)imgs.push(f);}});
+    if(imgs.length){e.preventDefault();addFiles(imgs);}
   });
+
   function uploadImages(){
     return Promise.all(pendingImages.map(function(item){
       if(item.id)return Promise.resolve(item.id);
@@ -295,7 +356,7 @@
     }));
   }
   function clearPreviews(){
-    pendingImages.forEach(function(x){URL.revokeObjectURL(x.url);});
+    pendingImages.forEach(function(x){if(x.url)URL.revokeObjectURL(x.url);});
     pendingImages=[];previews.innerHTML='';
   }
   function scroll(){log.scrollTop=log.scrollHeight;}
@@ -554,26 +615,34 @@
       input.value='';autoGrow();input.focus();return;
     }
     var imgs=pendingImages.slice();
+    var meta=imgs.map(function(x){return {id:x.id,name:x.file.name,isImage:x.isImage};});
     input.value='';autoGrow();input.focus();
     clearPreviews();
     setBusy(true);
     uploadImages().then(function(ids){
-      sendPrompt(text||'（请分析这张图片）',false,ids);
+      sendPrompt(text||'（请分析这些附件）',false,ids,meta);
     }).catch(function(e){
-      localMsg('[错误] 图片上传失败：'+e.message);setBusy(false);
+      localMsg('[错误] 附件上传失败：'+e.message);setBusy(false);
     });
   };
   window.stopChat=function(){if(abortCtrl)abortCtrl.abort();};
 
-  function sendPrompt(text,isRegen,imageIds){
+  function sendPrompt(text,isRegen,imageIds,attachMeta){
     if(!isRegen){
       var ui=msgs.length;msgs.push({role:'user',text:text,ts:Date.now()});
       var ub=addMessage('user',text,Date.now(),true,ui);
       if(imageIds&&imageIds.length){
         var strip=document.createElement('div');strip.className='msg-imgs';
-        imageIds.forEach(function(id){
-          var im=document.createElement('img');im.src='/api/ai/upload/'+encodeURIComponent(id);im.alt='上传的图片';
-          strip.appendChild(im);
+        imageIds.forEach(function(id,i){
+          var m=attachMeta&&attachMeta[i];
+          if(m&&!m.isImage){
+            var chip=document.createElement('a');chip.className='file-chip';
+            chip.href='/api/ai/upload/'+encodeURIComponent(id);chip.target='_blank';chip.rel='noopener';
+            chip.textContent='📎 '+m.name;strip.appendChild(chip);
+          }else{
+            var im=document.createElement('img');im.src='/api/ai/upload/'+encodeURIComponent(id);im.alt=(m&&m.name)||'上传的图片';
+            strip.appendChild(im);
+          }
         });
         ub.appendChild(strip);
       }

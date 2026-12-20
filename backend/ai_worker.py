@@ -52,18 +52,29 @@ async def main():
         print("ERROR:" + json.dumps({"message": "empty prompt"}, ensure_ascii=False), flush=True)
         return
 
-    # 用户上传的图片：复制到工作目录并把绝对路径告诉模型，让它可以读取/分析
-    images = []
-    for src in (payload.get("images") or [])[:4]:
+    # 用户上传的附件：图片复制到工作目录让模型用工具查看；文本文件直接读内容注入
+    images, text_files = [], []
+    TEXT_EXT = {".txt", ".md", ".csv", ".json", ".log", ".py", ".js", ".html",
+                ".css", ".xml", ".yaml", ".yml", ".svg"}
+    for src in (payload.get("images") or [])[:6]:
         try:
-            if os.path.isfile(src):
+            if not os.path.isfile(src):
+                continue
+            ext = os.path.splitext(src)[1].lower()
+            if ext in (".png", ".jpg", ".jpeg", ".gif", ".webp"):
                 dst = os.path.join(workdir, "chat-upload-" + os.path.basename(src))
                 shutil.copyfile(src, dst)
                 images.append(dst)
+            elif ext in TEXT_EXT:
+                with open(src, "r", encoding="utf-8", errors="replace") as f:
+                    content = f.read(20000)
+                text_files.append((os.path.basename(src), content))
         except OSError:
             pass
     if images:
-        prompt += "\n\n[用户上传了图片，路径如下，请用工具读取并分析后再回答]\n" + "\n".join(images)
+        prompt += "\n\n[用户上传了图片，请用工具读取并分析这些路径后再回答]\n" + "\n".join(images)
+    for name, content in text_files:
+        prompt += "\n\n[用户上传的文件：" + name + "]\n```\n" + content + "\n```"
 
     sync_token()
 
