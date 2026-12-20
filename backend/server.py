@@ -365,7 +365,7 @@ def _browse_target(rel, want_dir=None):
     if os.path.isabs(rel):
         return None
     parts = [p for p in rel.split("/") if p not in ("", ".")]
-    if ".." in parts or not parts:
+    if ".." in parts or (not parts and want_dir is False):
         return None
     # 与文件列表保持同一可见范围，避免通过直链读取隐藏/凭据目录
     for i, p in enumerate(parts):
