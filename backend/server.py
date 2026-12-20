@@ -730,7 +730,7 @@ class H(BaseHTTPRequestHandler):
         applog.log_ai(user["email"], prompt, ok=True, detail="request")
         if not AI_SEMAPHORE.acquire(blocking=False):
             applog.log_ai(user["email"], prompt, ok=False, detail="busy-429")
-            return self.json({"error": "AI 正在处理其他请求，请稍后再试"}, 429)
+            return self.json({"error": "AI 正在处理其他请求，请稍后再试", "code": "BUSY"}, 429)
         proc = None
         timer = None
         try:
@@ -797,9 +797,10 @@ class H(BaseHTTPRequestHandler):
                         meta = json.loads(line[6:])
                     except Exception:
                         meta = {"message": line[6:]}
-                    self.sse({"type": "error", "message": meta.get("message", "AI 调用失败")})
+                    self.sse({"type": "error", "message": meta.get("message", "AI 调用失败"),
+                              "code": meta.get("code", "AI_ERROR")})
             if not saw_result:
-                self.sse({"type": "error", "message": "AI 未返回结果，请稍后重试"})
+                self.sse({"type": "error", "message": "AI 未返回结果，请稍后重试", "code": "NO_RESULT"})
             self.sse({"type": "done"})
         finally:
             if timer:

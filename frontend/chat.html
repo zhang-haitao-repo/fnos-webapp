@@ -43,6 +43,8 @@
 .msg-actions button{border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted);font-size:12px;font-family:var(--mono);padding:5px 11px;min-height:28px;border-radius:7px;cursor:pointer;transition:.15s}
 .msg-actions button:hover{color:var(--txt);border-color:var(--accent2);background:rgba(255,255,255,.07)}
 .msg-actions button.vote-on{color:#4ade80;border-color:rgba(74,222,128,.5);background:rgba(74,222,128,.12)}
+.msg-actions button.retry-btn{color:#fca5a5;border-color:rgba(248,113,113,.5);background:rgba(248,113,113,.1)}
+.msg-actions button.retry-btn:hover{background:rgba(248,113,113,.18)}
 .tool-step.running summary{color:#fbbf24}
 .tool-step.done summary{color:#4ade80}
 .tool-step.error summary{color:#f87171}
@@ -430,8 +432,14 @@
 
   function makeActions(bubble,text,idx){
     var box=document.createElement('div');box.className='msg-actions';
-    [['copy','复制'],['regen','重新生成'],['up','赞'],['down','踩']].forEach(function(b){
-      var el=document.createElement('button');el.type='button';el.textContent=b[1];el.setAttribute('data-act',b[0]);box.appendChild(el);
+    var isErr=/^\[(错误|调用失败|已停止)\]/.test(text||'');
+    var actions=isErr
+      ? [['copy','复制'],['regen','重试'],['up','赞'],['down','踩']]
+      : [['copy','复制'],['regen','重新生成'],['up','赞'],['down','踩']];
+    actions.forEach(function(b){
+      var el=document.createElement('button');el.type='button';el.textContent=b[1];el.setAttribute('data-act',b[0]);
+      if(isErr&&b[0]==='regen')el.classList.add('retry-btn');
+      box.appendChild(el);
     });
     box.addEventListener('click',function(e){
       var b=e.target.closest&&e.target.closest('button');if(!b||busy)return;
@@ -516,10 +524,13 @@
           }
           else if(d.type==='tool'){addTool(bubble,'tool',d.name,{input:d.input});}
           else if(d.type==='toolresult'){addTool(bubble,'toolresult',d.name,{content:d.content,is_error:d.is_error});}
-          else if(d.type==='error'){raw+=(got?'\n\n':'')+'[错误] '+d.message;got=true;body.textContent=raw;scroll();}
+          else if(d.type==='error'){
+            var hint=d.code==='BUSY'?'（AI 正忙，可点下方「重试」）':(d.code==='NO_RESULT'?'（可点下方「重试」）':'');
+            raw+=(got?'\n\n':'')+'[错误] '+d.message+(hint?' '+hint:'');got=true;body.textContent=raw;scroll();
+          }
           else if(d.type==='result'){
             if(!d.is_error){runMeta=d;}
-            else{raw+=(got?'\n\n':'')+'[调用失败] '+(d.errors||[]).join('; ');got=true;body.textContent=raw;scroll();}
+            else{raw+=(got?'\n\n':'')+'[调用失败] '+(d.errors||[]).join('; ')+'（可点下方「重试」）';got=true;body.textContent=raw;scroll();}
           }
         }
         return pump();
