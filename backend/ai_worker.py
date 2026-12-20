@@ -5,9 +5,12 @@ import json
 import os
 import shutil
 import sys
+import time
 
 from codebuddy_agent_sdk import (
     CodeBuddyAgentOptions,
+    PermissionResultAllow,
+    PermissionResultDeny,
     ResultMessage,
     TextBlock,
     ToolResultBlock,
@@ -62,14 +65,54 @@ def is_retryable(err_text):
     return any(h in text for h in RETRYABLE_HINTS)
 
 
-async def attempt(model, prompt, resume, workdir):
+def make_approval(ctrl_dir, req_id):
+    """审批模式：只拦截写/执行类工具，通过控制目录与前端交换允许/拒绝决策。"""
+    READ_HINTS = ("read", "grep", "glob", "ls", "webfetch", "todowrite", "list")
+
+    async def handler(tool_name, tool_input, opts):
+        low = (tool_name or "").lower()
+        if any(h in low for h in READ_HINTS):
+            return PermissionResultAllow()
+        req = {"reqId": req_id, "name": tool_name, "input": tool_input}
+        decision_path = os.path.join(ctrl_dir, "decision.json")
+        try:
+            os.remove(decision_path)
+        except OSError:
+            pass
+        try:
+            with open(os.path.join(ctrl_dir, "request.json"), "w", encoding="utf-8") as f:
+                json.dump(req, f, ensure_ascii=False, default=str)
+        except OSError:
+            return PermissionResultDeny(message="无法写入审批请求")
+        print("PERMISSION:" + json.dumps(req, ensure_ascii=False, default=str)[:4000], flush=True)
+        deadline = time.time() + 90
+        while time.time() < deadline:
+            try:
+                with open(decision_path, encoding="utf-8") as f:
+                    d = json.load(f)
+                if d.get("allow"):
+                    return PermissionResultAllow()
+                return PermissionResultDeny(message="用户拒绝了该工具调用")
+            except FileNotFoundError:
+                await asyncio.sleep(0.15)
+            except Exception:
+                await asyncio.sleep(0.15)
+        return PermissionResultDeny(message="审批超时，已自动拒绝")
+
+    return handler
+
+
+async def attempt(model, prompt, resume, workdir, fork_session=False,
+                  perm_mode="bypass", ctrl_dir=None, req_id=None):
     """用指定模型跑一次，返回 (ok, retryable, lines, err_text)。
 
     输出行先缓冲，只有成功才由调用方打印，避免回退时把失败尝试的半截文本泄漏给前端。
     """
+    approve = perm_mode == "approve" and bool(ctrl_dir and req_id)
     options = CodeBuddyAgentOptions(
         model=model,
-        permission_mode="bypassPermissions",
+        permission_mode="default" if approve else "bypassPermissions",
+        can_use_tool=make_approval(ctrl_dir, req_id) if approve else None,
         env={
             "HOME": "/home/zht/webapp/data/codebuddy-home",
             "CODEBUDDY_INTERNET_ENVIRONMENT": "internal",
@@ -78,6 +121,7 @@ async def attempt(model, prompt, resume, workdir):
         codebuddy_code_path=CLI,
         cwd=workdir,
         resume=resume,
+        fork_session=fork_session,
         max_turns=int(os.environ.get("AI_MAX_TURNS", "100")),
         persist_session=True,
     )
@@ -159,6 +203,10 @@ async def main():
         return
     prompt = (payload.get("prompt") or "").strip()
     resume = payload.get("session_id") or None
+    fork_session = bool(payload.get("fork_session")) and bool(resume)
+    perm_mode = payload.get("perm_mode") or "bypass"
+    ctrl_dir = payload.get("ctrl_dir") or None
+    req_id = payload.get("req_id") or None
     workdir = payload.get("workdir") or os.environ.get("CODEBUDDY_WORKDIR") or WORKDIR
     # 前端指定的首选模型（白名单校验），失败时回退到兜底模型。
     wanted = (payload.get("model") or "").strip()
@@ -193,12 +241,28 @@ async def main():
     for name, content in text_files:
         prompt += "\n\n[用户上传的文件：" + name + "]\n```\n" + content + "\n```"
 
+    # 从较早轮次分叉：新 SDK 会话无法原生截断历史，用保留的前缀构造上下文，
+    # 避免旧分支中被放弃的回复继续污染新分支。
+    prefix = payload.get("prefix") or []
+    if prefix and not fork_session:
+        rows = ["[以下是本分支此前对话记录，仅作上下文参考，不要重复回答]"]
+        for m in prefix[:60]:
+            if isinstance(m, dict) and m.get("role") in ("user", "assistant"):
+                who = "用户" if m["role"] == "user" else "助手"
+                rows.append(who + "：" + str(m.get("text") or "")[:6000])
+        rows.append("[/以上为历史记录]")
+        prompt = "\n\n".join(rows) + "\n\n[当前请求]\n" + prompt
+
     sync_token()
 
     # 先试用户选择的模型；仅当它因限流/额度失败时回退到下一个可用模型。
     last_err = ""
     for i, model in enumerate(models):
-        ok, retryable, lines, err = await attempt(model, prompt, resume, workdir)
+        ok, retryable, lines, err = await attempt(
+            model, prompt, resume, workdir,
+            fork_session=fork_session, perm_mode=perm_mode,
+            ctrl_dir=ctrl_dir, req_id=req_id,
+        )
         if ok:
             for line in lines:
                 print(line, flush=True)

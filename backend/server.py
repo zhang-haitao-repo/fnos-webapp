@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """fnOS personal site + email-code auth. Stdlib only."""
-import os, re, json, time, secrets, hashlib, hmac, sqlite3, smtplib, subprocess, threading, select, signal, pty, fcntl, termios, struct, errno
+import os, re, json, time, secrets, hashlib, hmac, sqlite3, smtplib, subprocess, threading, select, signal, pty, fcntl, termios, struct, errno, shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from email.mime.text import MIMEText
@@ -41,7 +41,10 @@ AI_PY = "/home/zht/webapp/data/codebuddy-venv/bin/python"
 AI_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ai_worker.py")
 AI_SEMAPHORE = threading.Semaphore(1)
 AI_TIMEOUT = 180
+AI_QUEUE_TIMEOUT = 150          # 排队等待上限（秒）
+AI_SSE_PING = 15                # SSE 心跳间隔，防止代理静默断流
 AI_WORKDIR = "/home/zht/codebuddy-work"
+AI_CTRL_DIR = os.path.join(DATA_DIR, "ai_ctrl")  # 工具审批请求/决策交换目录
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 UPLOAD_MAX = 10 * 1024 * 1024  # 单文件 10MB
 UPLOAD_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -65,7 +68,7 @@ SHELL_BUFFER_CAP = 512 * 1024  # 单个会话输出缓冲上限
 SHELL_POLL_TIMEOUT = 8         # 输出长轮询最长等待秒数
 
 # 确保运行时目录存在
-for _d in (CONFIG_DIR, DATA_DIR, LOG_DIR, STATIC_DIR):
+for _d in (CONFIG_DIR, DATA_DIR, LOG_DIR, STATIC_DIR, AI_CTRL_DIR):
     os.makedirs(_d, exist_ok=True)
 
 def load_config():
@@ -110,7 +113,21 @@ def init_db():
         c.execute("""CREATE TABLE IF NOT EXISTS ai_chats (
             uid INTEGER NOT NULL, sid TEXT NOT NULL, name TEXT NOT NULL,
             created REAL NOT NULL, updated REAL NOT NULL,
+            pinned INTEGER NOT NULL DEFAULT 0, parent_sid TEXT,
+            tokens INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0,
             PRIMARY KEY(uid, sid))""")
+        for _col, _def in (("pinned", "INTEGER NOT NULL DEFAULT 0"),
+                           ("parent_sid", "TEXT"),
+                           ("tokens", "INTEGER NOT NULL DEFAULT 0"),
+                           ("cost", "REAL NOT NULL DEFAULT 0")):
+            try:
+                c.execute("ALTER TABLE ai_chats ADD COLUMN %s %s" % (_col, _def))
+            except sqlite3.OperationalError:
+                pass
+        c.execute("""CREATE TABLE IF NOT EXISTS ai_messages (
+            uid INTEGER NOT NULL, sid TEXT NOT NULL, seq INTEGER NOT NULL,
+            role TEXT NOT NULL, text TEXT NOT NULL, ts REAL NOT NULL,
+            meta TEXT, PRIMARY KEY(uid, sid, seq))""")
 
 def hash_pw(pw, salt=None):
     salt = salt or secrets.token_hex(16)
@@ -227,7 +244,8 @@ def clear_ai_session(uid):
 
 def list_ai_chats(uid):
     with db() as c:
-        rows = c.execute("SELECT sid,name,created,updated FROM ai_chats WHERE uid=? ORDER BY updated DESC", (uid,)).fetchall()
+        rows = c.execute("SELECT sid,name,created,updated,pinned,parent_sid,tokens,cost "
+                         "FROM ai_chats WHERE uid=? ORDER BY pinned DESC, updated DESC", (uid,)).fetchall()
     return [dict(r) for r in rows]
 
 def create_ai_chat(uid, sid, name):
@@ -248,20 +266,77 @@ def rename_ai_chat(uid, sid, name):
 def delete_ai_chat(uid, sid):
     with db() as c:
         c.execute("DELETE FROM ai_chats WHERE uid=? AND sid=?", (uid, sid))
+        c.execute("DELETE FROM ai_messages WHERE uid=? AND sid=?", (uid, sid))
 
 def touch_ai_chat(uid, sid):
     with db() as c:
         c.execute("UPDATE ai_chats SET updated=? WHERE uid=? AND sid=?", (time.time(), uid, sid))
 
-def ensure_ai_chat(uid, sid, name="新对话"):
+def ensure_ai_chat(uid, sid, name="新对话", parent_sid=None):
     """RESULT 回写 sid 时确保会话在列表里（兼容旧会话）。"""
     if not sid:
         return
+    now = time.time()
     with db() as c:
         r = c.execute("SELECT 1 FROM ai_chats WHERE uid=? AND sid=?", (uid, sid)).fetchone()
         if not r:
-            c.execute("INSERT INTO ai_chats(uid,sid,name,created,updated) VALUES(?,?,?,?,?)",
-                      (uid, sid, name, time.time(), time.time()))
+            parent = parent_sid if parent_sid and parent_sid != sid else None
+            c.execute("INSERT INTO ai_chats(uid,sid,name,created,updated,parent_sid) VALUES(?,?,?,?,?,?)",
+                      (uid, sid, name, now, now, parent))
+        elif parent_sid and parent_sid != sid:
+            c.execute("UPDATE ai_chats SET parent_sid=? WHERE uid=? AND sid=? AND parent_sid IS NULL",
+                      (parent_sid, uid, sid))
+
+def list_ai_messages(uid, sid, limit=200):
+    with db() as c:
+        rows = c.execute("SELECT seq,role,text,ts,meta FROM ai_messages WHERE uid=? AND sid=? "
+                         "ORDER BY seq LIMIT ?", (uid, sid, limit)).fetchall()
+    out = []
+    for r in rows:
+        item = {"role": r["role"], "text": r["text"], "ts": r["ts"]}
+        try:
+            meta = json.loads(r["meta"] or "{}")
+        except Exception:
+            meta = {}
+        if isinstance(meta, dict):
+            item.update(meta)
+        out.append(item)
+    return out
+
+def sync_ai_messages(uid, sid, messages):
+    """前端同步会话消息到服务端，实现跨设备续聊。"""
+    if not sid or not isinstance(messages, list):
+        return False
+    with db() as c:
+        r = c.execute("SELECT 1 FROM ai_chats WHERE uid=? AND sid=?", (uid, sid)).fetchone()
+        if not r:
+            return False
+        clean = []
+        for i, m in enumerate(messages[:200]):
+            if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
+                continue
+            text = str(m.get("text") or "")[:30000]
+            try:
+                ts = float(m.get("ts") or time.time())
+            except (TypeError, ValueError):
+                ts = time.time()
+            meta = {k: v for k, v in m.items() if k not in ("role", "text", "ts")}
+            clean.append((uid, sid, i, m["role"], text, ts,
+                          json.dumps(meta, ensure_ascii=False)[:8000] if meta else None))
+        c.execute("DELETE FROM ai_messages WHERE uid=? AND sid=?", (uid, sid))
+        c.executemany("INSERT INTO ai_messages(uid,sid,seq,role,text,ts,meta) VALUES(?,?,?,?,?,?,?)", clean)
+    return True
+
+def set_ai_chat_usage(uid, sid, tokens, cost):
+    with db() as c:
+        c.execute("UPDATE ai_chats SET tokens=?, cost=?, updated=? WHERE uid=? AND sid=?",
+                  (int(tokens or 0), float(cost or 0), time.time(), uid, sid))
+
+def set_ai_chat_pin(uid, sid, pinned):
+    with db() as c:
+        cur = c.execute("UPDATE ai_chats SET pinned=? WHERE uid=? AND sid=?",
+                        (1 if pinned else 0, uid, sid))
+        return cur.rowcount > 0
 
 # 文件栏：跳过隐藏项、依赖/缓存目录，以及体积巨大或存放凭据的目录
 _BROWSE_SKIP_DIRS = {"__pycache__", "node_modules", ".git", ".venv", "venv",
@@ -575,6 +650,7 @@ class H(BaseHTTPRequestHandler):
             return {}
 
     def sse_start(self):
+        self._sse_broken = False
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
@@ -583,11 +659,27 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
 
     def sse(self, obj):
+        """返回 False 表示客户端已断开，调用方应立即终止 AI 子进程。"""
+        if getattr(self, "_sse_broken", False):
+            return False
         try:
             self.wfile.write(("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8"))
             self.wfile.flush()
+            return True
         except Exception:
-            pass
+            self._sse_broken = True
+            return False
+
+    def sse_ping(self):
+        if getattr(self, "_sse_broken", False):
+            return False
+        try:
+            self.wfile.write(b": ping\n\n")
+            self.wfile.flush()
+            return True
+        except Exception:
+            self._sse_broken = True
+            return False
 
     def form(self):
         n = int(self.headers.get("Content-Length", 0))
@@ -722,12 +814,22 @@ class H(BaseHTTPRequestHandler):
                 return self.json({"error": "Forbidden"}, 403)
             return self.json({"ok": True, "model": AI_MODEL, "fallback": "hy4flash",
                               "models": sorted(AVAILABLE_MODELS),
-                              "busy": AI_SEMAPHORE._value == 0})
+                              "busy": AI_SEMAPHORE._value == 0,
+                              "queue_timeout": AI_QUEUE_TIMEOUT})
         if u.path == "/api/ai/chats":
             if not user or not is_admin(user):
                 return self.json({"error": "Unauthorized"}, 401)
             return self.json({"ok": True, "chats": list_ai_chats(user["id"]),
                               "active": get_ai_session(user["id"])})
+        if u.path == "/api/ai/chats/messages":
+            if not user or not is_admin(user):
+                return self.json({"error": "Unauthorized"}, 401)
+            sid = parse_qs(u.query).get("sid", [""])[0]
+            with db() as c:
+                r = c.execute("SELECT 1 FROM ai_chats WHERE uid=? AND sid=?", (user["id"], sid)).fetchone()
+            if not r:
+                return self.json({"ok": True, "messages": []})
+            return self.json({"ok": True, "messages": list_ai_messages(user["id"], sid)})
         if u.path == "/api/ai/shell/output":
             if not user:
                 return self.json({"error": "Unauthorized"}, 401)
@@ -881,6 +983,23 @@ class H(BaseHTTPRequestHandler):
             # 首次 RESULT 回来时 ensure_ai_chat 会用真实 UUID 建列表记录。
             clear_ai_session(uid)
             return self.json({"ok": True, "sid": None})
+        if path == "/api/ai/permission":
+            req_id = str(data.get("reqId") or "")
+            if not re.fullmatch(r"[0-9a-f]{16}", req_id):
+                return self.json({"error": "Bad reqId"}, 400)
+            cdir = os.path.join(AI_CTRL_DIR, req_id)
+            if not os.path.isdir(cdir):
+                return self.json({"error": "Expired"}, 404)
+            decision = {"allow": bool(data.get("allow")), "ts": time.time()}
+            tmp = os.path.join(cdir, "decision.tmp")
+            dst = os.path.join(cdir, "decision.json")
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(decision, f)
+                os.replace(tmp, dst)
+            except OSError:
+                return self.json({"error": "Write failed"}, 500)
+            return self.json({"ok": True})
         sid = data.get("sid") or ""
         if not sid:
             return self.json({"error": "Missing sid"}, 400)
@@ -909,6 +1028,23 @@ class H(BaseHTTPRequestHandler):
             set_ai_session(uid, sid)
             touch_ai_chat(uid, sid)
             return self.json({"ok": True, "sid": sid})
+        if path == "/api/ai/chats/pin":
+            pinned = bool(data.get("pinned"))
+            if not set_ai_chat_pin(uid, sid, pinned):
+                return self.json({"error": "Not found"}, 404)
+            return self.json({"ok": True, "pinned": pinned})
+        if path == "/api/ai/chats/sync":
+            if not sync_ai_messages(uid, sid, data.get("messages")):
+                return self.json({"error": "Not found"}, 404)
+            return self.json({"ok": True})
+        if path == "/api/ai/chats/usage":
+            try:
+                tokens = max(0, int(data.get("tokens") or 0))
+                cost = max(0.0, float(data.get("cost") or 0))
+            except (TypeError, ValueError):
+                return self.json({"error": "Bad usage"}, 400)
+            set_ai_chat_usage(uid, sid, tokens, cost)
+            return self.json({"ok": True})
         return self.json({"error": "Not Found"}, 404)
 
     def handle_ai(self, path, user):
@@ -923,107 +1059,201 @@ class H(BaseHTTPRequestHandler):
         prompt = (data.get("prompt") or "").strip()
         if not prompt:
             return self.json({"error": "Empty prompt"}, 400)
-        if len(prompt) > 4000:
+        if len(prompt) > 12000:
             return self.json({"error": "Prompt too long"}, 400)
         record_ai_use(user["id"])
         applog.log_ai(user["email"], prompt, ok=True, detail="request")
-        if not AI_SEMAPHORE.acquire(blocking=False):
-            applog.log_ai(user["email"], prompt, ok=False, detail="busy-429")
-            return self.json({"error": "AI 正在处理其他请求，请稍后再试", "code": "BUSY"}, 429)
+        self.sse_start()
+        # 排队等待：先发 queued 事件，前端显示排队态；客户端断开可立即退出
+        acquired = AI_SEMAPHORE.acquire(blocking=False)
+        if not acquired:
+            self.sse({"type": "queued", "message": "排队中，等待前一个任务完成…"})
+            deadline = time.time() + AI_QUEUE_TIMEOUT
+            while time.time() < deadline:
+                if getattr(self, "_sse_broken", False):
+                    return
+                acquired = AI_SEMAPHORE.acquire(timeout=1)
+                if acquired:
+                    break
+            if not acquired:
+                applog.log_ai(user["email"], prompt, ok=False, detail="busy-429")
+                self.sse({"type": "error", "message": "AI 排队超时，请稍后重试", "code": "BUSY"})
+                self.sse({"type": "done"})
+                return
         proc = None
         timer = None
+        req_id = None
         try:
-            sid = get_ai_session(user["id"])
+            uid = user["id"]
+            # 分叉到较早轮次时 force_new=True：不 resume 旧会话，由 SDK 生成新 UUID
+            force_new = bool(data.get("forceNew"))
+            sid = None if force_new else get_ai_session(uid)
             if sid:
-                touch_ai_chat(user["id"], sid)
+                touch_ai_chat(uid, sid)
             # 校验图片归属当前用户，防越权读取他人上传
             image_paths = []
             for fid in (data.get("imageIds") or [])[:6]:
-                p = self._upload_path(user["id"], fid if isinstance(fid, str) else "")
+                p = self._upload_path(uid, fid if isinstance(fid, str) else "")
                 if p and os.path.isfile(p):
                     image_paths.append(p)
             wanted_model = data.get("model") if data.get("model") in AVAILABLE_MODELS else None
-            payload = json.dumps({"prompt": prompt, "session_id": sid, "model": wanted_model,
-                                  "workdir": AI_WORKDIR, "images": image_paths}, ensure_ascii=False)
+            fork_session = bool(data.get("forkSession"))
+            parent_sid = data.get("parentSid") or None
+            if parent_sid:
+                if not isinstance(parent_sid, str) or len(parent_sid) > 100:
+                    parent_sid = None
+                else:
+                    with db() as c:
+                        r = c.execute("SELECT 1 FROM ai_chats WHERE uid=? AND sid=?", (uid, parent_sid)).fetchone()
+                    if not r:
+                        parent_sid = None
+            prefix = []
+            if isinstance(data.get("prefix"), list):
+                for m in data["prefix"][:60]:
+                    if isinstance(m, dict) and m.get("role") in ("user", "assistant"):
+                        prefix.append({"role": m["role"], "text": str(m.get("text") or "")[:6000]})
+            perm_mode = "approve" if data.get("permMode") == "approve" else "bypass"
+            ctrl_dir = None
+            if perm_mode == "approve":
+                # 审批模式需要稳定的 reqId：由前端生成并校验，便于前端回传决策
+                req_id = re.sub(r"[^0-9a-f]", "", str(data.get("reqId") or ""))[:16]
+                if len(req_id) != 16:
+                    req_id = secrets.token_hex(8)
+                ctrl_dir = os.path.join(AI_CTRL_DIR, req_id)
+                os.makedirs(ctrl_dir, exist_ok=True)
+            payload = json.dumps({
+                "prompt": prompt, "session_id": sid, "model": wanted_model,
+                "workdir": AI_WORKDIR, "images": image_paths,
+                "fork_session": fork_session, "parent_sid": parent_sid,
+                "prefix": prefix, "perm_mode": perm_mode,
+                "ctrl_dir": ctrl_dir, "req_id": req_id,
+            }, ensure_ascii=False)
             try:
                 proc = subprocess.Popen(
                     [AI_PY, AI_WORKER],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                    text=True, bufsize=1, start_new_session=True,
+                    bufsize=0, start_new_session=True,
                 )
             except Exception as exc:
-                return self.json({"error": "AI 服务启动失败: %s" % exc}, 500)
-            self.sse_start()
+                self.sse({"type": "error", "message": "AI 服务启动失败: %s" % exc, "code": "AI_ERROR"})
+                self.sse({"type": "done"})
+                return
             timer = threading.Timer(AI_TIMEOUT, lambda: _kill_proc_tree(proc))
             timer.daemon = True
             timer.start()
             try:
-                proc.stdin.write(payload + "\n")
+                proc.stdin.write((payload + "\n").encode("utf-8"))
                 proc.stdin.close()
             except Exception:
                 pass
             saw_result = False
-            for line in proc.stdout:
-                line = line.rstrip("\n")
+
+            def emit(obj):
+                return self.sse(obj)
+
+            def handle_line(line):
+                nonlocal saw_result
                 if line.startswith("TEXT:"):
                     try:
-                        self.sse({"type": "text", "text": json.loads(line[5:])})
+                        return emit({"type": "text", "text": json.loads(line[5:])})
                     except Exception:
-                        pass
-                elif line.startswith("TOOL:"):
+                        return True
+                if line.startswith("TOOL:"):
                     try:
                         meta = json.loads(line[5:])
-                        self.sse({"type": "tool", "name": meta.get("name", "tool"),
-                                  "input": meta.get("input", {})})
+                        return emit({"type": "tool", "name": meta.get("name", "tool"),
+                                     "input": meta.get("input", {})})
                     except Exception:
-                        pass
-                elif line.startswith("TOOLRESULT:"):
+                        return True
+                if line.startswith("TOOLRESULT:"):
                     try:
                         meta = json.loads(line[11:])
-                        self.sse({"type": "toolresult", "name": meta.get("name", "tool"),
-                                  "content": meta.get("content", ""),
-                                  "is_error": bool(meta.get("is_error"))})
+                        return emit({"type": "toolresult", "name": meta.get("name", "tool"),
+                                     "content": meta.get("content", ""),
+                                     "is_error": bool(meta.get("is_error"))})
                     except Exception:
-                        pass
-                elif line.startswith("FALLBACK:"):
+                        return True
+                if line.startswith("PERMISSION:"):
+                    try:
+                        meta = json.loads(line[11:])
+                    except Exception:
+                        meta = {}
+                    return emit({"type": "permission", "reqId": meta.get("reqId"),
+                                 "name": meta.get("name"), "input": meta.get("input")})
+                if line.startswith("FALLBACK:"):
                     try:
                         fb = json.loads(line[9:])
                     except Exception:
                         fb = {}
-                    self.sse({"type": "fallback", "from": fb.get("from"),
-                              "to": fb.get("to"), "reason": fb.get("reason")})
-                elif line.startswith("RESULT:"):
+                    return emit({"type": "fallback", "from": fb.get("from"),
+                                 "to": fb.get("to"), "reason": fb.get("reason")})
+                if line.startswith("RESULT:"):
                     saw_result = True
                     try:
                         meta = json.loads(line[7:])
                     except Exception:
                         meta = {}
                     if meta.get("session_id"):
-                        ensure_ai_chat(user["id"], meta["session_id"])
-                        set_ai_session(user["id"], meta["session_id"])
-                    self.sse({"type": "result", "subtype": meta.get("subtype"),
-                              "is_error": meta.get("is_error"), "errors": meta.get("errors"),
-                              "duration_ms": meta.get("duration_ms"),
-                              "duration_api_ms": meta.get("duration_api_ms"),
-                              "num_turns": meta.get("num_turns"),
-                              "total_cost_usd": meta.get("total_cost_usd"),
-                              "model": meta.get("model"),
-                              "usage": meta.get("usage")})
-                elif line.startswith("ERROR:"):
+                        ensure_ai_chat(uid, meta["session_id"], parent_sid=parent_sid)
+                        set_ai_session(uid, meta["session_id"])
+                    return emit({"type": "result", "session_id": meta.get("session_id"),
+                                 "subtype": meta.get("subtype"),
+                                 "is_error": meta.get("is_error"), "errors": meta.get("errors"),
+                                 "duration_ms": meta.get("duration_ms"),
+                                 "duration_api_ms": meta.get("duration_api_ms"),
+                                 "num_turns": meta.get("num_turns"),
+                                 "total_cost_usd": meta.get("total_cost_usd"),
+                                 "model": meta.get("model"),
+                                 "usage": meta.get("usage")})
+                if line.startswith("ERROR:"):
                     try:
                         meta = json.loads(line[6:])
                     except Exception:
                         meta = {"message": line[6:]}
-                    self.sse({"type": "error", "message": meta.get("message", "AI 调用失败"),
-                              "code": meta.get("code", "AI_ERROR"), "detail": meta.get("message", "")})
-            if not saw_result:
-                self.sse({"type": "error", "message": "AI 未返回结果，请稍后重试", "code": "NO_RESULT"})
-            self.sse({"type": "done"})
+                    return emit({"type": "error", "message": meta.get("message", "AI 调用失败"),
+                                 "code": meta.get("code", "AI_ERROR"), "detail": meta.get("message", "")})
+                return True
+
+            fd = proc.stdout.fileno()
+            pending = b""
+            while True:
+                ready, _, _ = select.select([fd], [], [], AI_SSE_PING)
+                if not ready:
+                    if not self.sse_ping():
+                        break
+                    if proc.poll() is not None:
+                        try:
+                            chunk = os.read(fd, 65536)
+                        except OSError:
+                            chunk = b""
+                        if not chunk:
+                            break
+                    else:
+                        continue
+                else:
+                    chunk = os.read(fd, 65536)
+                    if not chunk:
+                        break
+                pending += chunk
+                while b"\n" in pending:
+                    raw, pending = pending.split(b"\n", 1)
+                    if not handle_line(raw.decode("utf-8", "replace").rstrip("\r")):
+                        break
+                if getattr(self, "_sse_broken", False):
+                    break
+            if pending and not getattr(self, "_sse_broken", False):
+                handle_line(pending.decode("utf-8", "replace").rstrip("\r"))
+            if not getattr(self, "_sse_broken", False):
+                if not saw_result:
+                    self.sse({"type": "error", "message": "AI 未返回结果，请稍后重试", "code": "NO_RESULT"})
+                self.sse({"type": "done"})
         finally:
             if timer:
                 timer.cancel()
             if proc and proc.poll() is None:
                 _kill_proc_tree(proc)
+            if req_id:
+                shutil.rmtree(os.path.join(AI_CTRL_DIR, req_id), ignore_errors=True)
             AI_SEMAPHORE.release()
 
     def handle_shell(self, path, user):
@@ -1086,7 +1316,9 @@ class H(BaseHTTPRequestHandler):
         if u.path in ("/api/ai/chat", "/api/ai/reset"):
             return self.handle_ai(u.path, user)
         if u.path in ("/api/ai/chats/new", "/api/ai/chats/rename",
-                      "/api/ai/chats/delete", "/api/ai/chats/activate"):
+                      "/api/ai/chats/delete", "/api/ai/chats/activate",
+                      "/api/ai/chats/pin", "/api/ai/chats/sync",
+                      "/api/ai/chats/usage", "/api/ai/permission"):
             return self.handle_chat_api(u.path, user)
         if u.path == "/api/ai/upload":
             return self.handle_upload_post(user)
