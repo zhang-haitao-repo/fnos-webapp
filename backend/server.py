@@ -33,6 +33,12 @@ AI_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ai_worker.
 AI_SEMAPHORE = threading.Semaphore(1)
 AI_TIMEOUT = 180
 AI_WORKDIR = "/home/zht/codebuddy-work"
+UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
+UPLOAD_MAX = 4 * 1024 * 1024  # 单图 4MB
+UPLOAD_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+               ".gif": "image/gif", ".webp": "image/webp"}
+UPLOAD_MAGIC = [(b"\x89PNG\r\n\x1a\n", ".png"), (b"\xff\xd8\xff", ".jpg"),
+                (b"GIF87a", ".gif"), (b"GIF89a", ".gif")]  # webp 用 RIFF 特判
 # 文件栏浏览范围：zht 用户主目录
 HOME_DIR = "/home/zht"
 # 交互式终端：持久 PTY 会话
@@ -574,6 +580,8 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         user = user_from_token(self.cookie())
         self.log_visit(user)
+        if u.path.startswith("/api/ai/upload/"):
+            return self.handle_upload_get(user, u.path[len("/api/ai/upload/"):])
         if u.path == "/" or u.path == "/index.html":
             try:
                 with open(INDEX_PATH, encoding="utf-8") as f:
@@ -712,6 +720,85 @@ class H(BaseHTTPRequestHandler):
                               "user": user["email"] if user else None})
         return self.send(404, "Not Found", "text/plain; charset=utf-8")
 
+    def _upload_path(self, uid, fid):
+        """校验 id 归属并返回文件路径，防越权与路径穿越。"""
+        fid = fid or ""
+        if not re.fullmatch(r"[0-9a-f]{32}(\.(png|jpg|jpeg|gif|webp))?", fid):
+            return None
+        path = os.path.join(UPLOAD_DIR, str(uid), fid)
+        base = os.path.abspath(os.path.join(UPLOAD_DIR, str(uid)))
+        if not os.path.abspath(path).startswith(base + os.sep):
+            return None
+        return path
+
+    def handle_upload_get(self, user, fid):
+        if not user or not is_admin(user):
+            return self.json({"error": "Unauthorized"}, 401)
+        path = self._upload_path(user["id"], fid)
+        if not path or not os.path.isfile(path):
+            return self.send(404, "Not Found", "text/plain")
+        ext = os.path.splitext(path)[1].lower()
+        ct = UPLOAD_MIME.get(ext, "application/octet-stream")
+        with open(path, "rb") as f:
+            body = f.read()
+        return self.send(200, body, ct)
+
+    def _parse_multipart(self, raw, boundary):
+        """从原始 multipart 字节里取出第一段文件字节与文件名。"""
+        delim = b"--" + boundary
+        parts = raw.split(delim)
+        for part in parts:
+            if b"Content-Disposition:" not in part or b"filename=" not in part:
+                continue
+            head, sep, data = part.partition(b"\r\n\r\n")
+            if not sep:
+                continue
+            data = data[:-2] if data.endswith(b"\r\n") else data
+            m = re.search(rb'filename="([^"]*)"', head)
+            name = m.group(1).decode("utf-8", "replace") if m else "blob"
+            return name, data
+        return None, None
+
+    def handle_upload_post(self, user):
+        if not user or not is_admin(user):
+            return self.json({"error": "Unauthorized"}, 401)
+        ctype = self.headers.get("Content-Type", "")
+        m = re.search(r"boundary=(?:\"([^\"]+)\"|([^;]+))", ctype)
+        if not m:
+            return self.json({"error": "Bad upload"}, 400)
+        boundary = (m.group(1) or m.group(2)).strip().encode()
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            return self.json({"error": "Bad length"}, 400)
+        if n <= 0 or n > UPLOAD_MAX + 8192:
+            return self.json({"error": "图片太大（上限 4MB）"}, 413)
+        raw = self.rfile.read(n)
+        name, data = self._parse_multipart(raw, boundary)
+        if not data:
+            return self.json({"error": "No file"}, 400)
+        # 魔数校验真实类型，不信任扩展名
+        ext = None
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            ext = ".png"
+        elif data.startswith(b"\xff\xd8\xff"):
+            ext = ".jpg"
+        elif data.startswith((b"GIF87a", b"GIF89a")):
+            ext = ".gif"
+        elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            ext = ".webp"
+        if not ext:
+            return self.json({"error": "仅支持 PNG/JPG/GIF/WEBP"}, 400)
+        fid = secrets.token_hex(16)
+        daydir = os.path.join(UPLOAD_DIR, str(user["id"]))
+        os.makedirs(daydir, exist_ok=True)
+        path = os.path.join(daydir, fid + ext)
+        with open(path, "wb") as f:
+            f.write(data)
+        return self.json({"ok": True, "id": fid + ext,
+                          "url": "/api/ai/upload/" + fid + ext,
+                          "name": name[:80]})
+
     def handle_ai(self, path, user):
         if not user:
             return self.json({"error": "Unauthorized"}, 401)
@@ -735,8 +822,14 @@ class H(BaseHTTPRequestHandler):
         timer = None
         try:
             sid = get_ai_session(user["id"])
+            # 校验图片归属当前用户，防越权读取他人上传
+            image_paths = []
+            for fid in (data.get("imageIds") or [])[:4]:
+                p = self._upload_path(user["id"], fid if isinstance(fid, str) else "")
+                if p and os.path.isfile(p):
+                    image_paths.append(p)
             payload = json.dumps({"prompt": prompt, "session_id": sid,
-                                  "workdir": AI_WORKDIR}, ensure_ascii=False)
+                                  "workdir": AI_WORKDIR, "images": image_paths}, ensure_ascii=False)
             try:
                 proc = subprocess.Popen(
                     [AI_PY, AI_WORKER],
@@ -868,6 +961,8 @@ class H(BaseHTTPRequestHandler):
         self.log_visit(user)
         if u.path in ("/api/ai/chat", "/api/ai/reset"):
             return self.handle_ai(u.path, user)
+        if u.path == "/api/ai/upload":
+            return self.handle_upload_post(user)
         if u.path in ("/api/ai/shell/open", "/api/ai/shell/list", "/api/ai/shell/input",
                       "/api/ai/shell/resize", "/api/ai/shell/close"):
             return self.handle_shell(u.path, user)

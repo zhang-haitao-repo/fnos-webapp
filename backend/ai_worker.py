@@ -52,6 +52,19 @@ async def main():
         print("ERROR:" + json.dumps({"message": "empty prompt"}, ensure_ascii=False), flush=True)
         return
 
+    # 用户上传的图片：复制到工作目录并把绝对路径告诉模型，让它可以读取/分析
+    images = []
+    for src in (payload.get("images") or [])[:4]:
+        try:
+            if os.path.isfile(src):
+                dst = os.path.join(workdir, "chat-upload-" + os.path.basename(src))
+                shutil.copyfile(src, dst)
+                images.append(dst)
+        except OSError:
+            pass
+    if images:
+        prompt += "\n\n[用户上传了图片，路径如下，请用工具读取并分析后再回答]\n" + "\n".join(images)
+
     sync_token()
 
     options = CodeBuddyAgentOptions(
