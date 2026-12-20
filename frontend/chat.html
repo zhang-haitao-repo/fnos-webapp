@@ -238,6 +238,11 @@
 .session-item .si-btn:hover{color:var(--txt);background:rgba(255,255,255,.1)}
 .session-item .si-btn.danger:hover{color:#f87171}
 .session-empty{padding:18px 10px;text-align:center;color:var(--muted);font-size:12px}
+.session-empty .retry-link{display:inline-block;margin-top:8px;border:1px solid var(--line);border-radius:6px;padding:4px 10px;color:var(--signal);cursor:pointer;font-family:var(--mono)}
+.session-empty .retry-link:hover{border-color:var(--signal)}
+.toast{position:fixed;left:50%;top:18px;transform:translateX(-50%) translateY(-12px);z-index:100;max-width:min(90vw,420px);padding:9px 16px;border-radius:9px;border:1px solid rgba(251,191,36,.45);background:rgba(28,24,16,.96);color:#fde68a;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.err{border-color:rgba(248,113,113,.5);background:rgba(36,18,18,.96);color:#fca5a5}
 .mention-pop{display:none;position:absolute;bottom:calc(100% + 6px);left:60px;z-index:30;width:min(340px,80vw);max-height:220px;overflow:auto;padding:5px;background:var(--surface-2,#161c24);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
 .mention-pop.on{display:block}
 .mention-opt{display:block;width:100%;text-align:left;border:0;background:none;color:var(--txt);font-family:var(--mono);font-size:12px;padding:8px 10px;border-radius:6px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -412,6 +417,7 @@
   </div>
   <p class="chat-note">仅管理员可用 · 默认 hy4flash-free，免费额度不可用时自动回退 hy4flash · 同时只处理 1 个请求，其余自动排队 · 输入 @ 可引用本地文件 · 文件为只读预览</p>
 </div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="modal-mask" id="file-modal" onclick="if(event.target===this)closeModal()">
   <div class="modal file-modal" role="dialog" aria-modal="true" aria-labelledby="file-modal-name">
     <button class="close" type="button" aria-label="关闭" onclick="closeModal()"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-x"/></svg></button>
@@ -601,6 +607,27 @@
     updateJump();
   });
   window.jumpToBottom=function(){followBottom=true;scroll(true);};
+  var toastTimer=null;
+  function showToast(msg,isErr){
+    var t=document.getElementById('toast');if(!t)return;
+    t.textContent=msg;t.classList.toggle('err',!!isErr);t.classList.add('on');
+    clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove('on');},isErr?5000:2600);
+  }
+  // 统一 API 请求：8s 超时 + 自动重试一次，避免 Tailscale 抖动时永久「加载中」
+  function apiFetch(path,opts,retry){
+    opts=opts||{};
+    var ctrl=new AbortController(),timer=setTimeout(function(){ctrl.abort();},8000);
+    var init=Object.assign({signal:ctrl.signal},opts);
+    return fetch(path,init).then(function(r){
+      clearTimeout(timer);
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      return r.json();
+    }).catch(function(e){
+      clearTimeout(timer);
+      if(!retry)return apiFetch(path,opts,true);
+      throw e;
+    });
+  }
   function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
   function escAttr(s){return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
   // div 形式的控件：补上键盘激活与读屏标签
@@ -768,7 +795,8 @@
     var bar=document.querySelector('.chat-bar');if(bar)bar.classList.toggle('busy',v);
     document.getElementById('stop').classList.toggle('on',v);
     if(!v){activeBubble=null;abortCtrl=null;streamNode=null;if(streamRAF){cancelAnimationFrame(streamRAF);streamRAF=0;}
-      var stopBtn=document.getElementById('stop');if(stopBtn)stopBtn.textContent='停止';}
+      var stopBtn=document.getElementById('stop');if(stopBtn)stopBtn.textContent='停止';
+      if(pendingSwitch){var next=pendingSwitch;pendingSwitch=null;setTimeout(function(){switchSession(next);},0);}}
   }
 
   // P1-2: 工具 UI —— 状态标签、进度、折叠（完成默认收起，错误默认展开）、diff 着色
@@ -829,7 +857,7 @@
   // ---------- 对话历史（localStorage 缓存 + 服务端持久化） ----------
   // 历史 key 用后端 ai_chats 的 sid（等于 SDK 真实 UUID）；无 sid 的临时会话用 'draft'。
   var msgs=[],abortCtrl=null,activeBubble=null,curSid='draft',sessions=[],ctxTotals={tok:0,cost:0};
-  var permMode='bypass',branchInfo=null,syncTimer=null,streamNode=null,streamRAF=0,pendingStream='';
+  var permMode='bypass',branchInfo=null,syncTimer=null,streamNode=null,streamRAF=0,pendingSwitch=null;
   function histKey(sid){return 'chat_history_v2_'+(sid||'draft');}
   function ctxKey(sid){return 'chat_ctx_v2_'+(sid||'draft');}
   function loadMsgs(sid){try{return JSON.parse(localStorage.getItem(histKey(sid))||'[]');}catch(e){return [];}}
@@ -1027,7 +1055,7 @@
       log.innerHTML='';clearPreviews();
       followBottom=true;addMessage('ai','已开启新对话。',Date.now(),true);scroll(true);
       loadSessions();closeMobileSessions();
-    }).catch(function(){localMsg('[错误] 新建会话失败');});
+    }).catch(function(e){showToast('新建会话失败：'+e.message,true);});
   };
   function autoGrow(){input.style.height='auto';input.style.height=Math.min(input.scrollHeight,160)+'px';}
   // 中文输入法选字时的 Enter 不应发送消息：isComposing + composition 标志位双保险
@@ -1280,6 +1308,7 @@
       var hidden=d.classList.toggle('collapsed');
       document.getElementById('sessions-btn').classList.toggle('on',!hidden);
       try{localStorage.setItem('chat_sidebar_v1',hidden?'0':'1');}catch(e){}
+      if(!hidden)loadSessions();
     }
   };
   (function initSidebar(){
@@ -1304,8 +1333,18 @@
     if(d.getTime()>=a-86400000)return '昨天';
     return '更早';
   }
+  var sessionsLoading=true,sessionsError='';
+  function renderSessionsError(msg){
+    var d=document.createElement('div');d.className='session-empty';
+    d.appendChild(document.createTextNode('会话加载失败：'+msg));
+    var btn=document.createElement('span');btn.className='retry-link';btn.textContent='重试';
+    btn.onclick=function(){loadSessions();};d.appendChild(btn);
+    return d;
+  }
   function renderSessions(){
     var box=document.getElementById('session-list');box.innerHTML='';
+    if(sessionsError){box.appendChild(renderSessionsError(sessionsError));return;}
+    if(sessionsLoading&&!sessions.length){box.innerHTML='<div class="session-empty">正在加载会话…</div>';return;}
     var list=sessions.filter(function(s){return !sessionFilter||(s.name||'').toLowerCase().indexOf(sessionFilter)>=0||(s.sid||'').indexOf(sessionFilter)>=0;});
     if(!list.length){box.innerHTML='<div class="session-empty">'+(sessionFilter?'无匹配会话':'还没有会话，发一条消息开始吧')+'</div>';return;}
     var groups=[['置顶',list.filter(function(s){return s.pinned;})],['今天',[]],['昨天',[]],['更早',[]]];
@@ -1331,49 +1370,64 @@
     });
   }
   function loadSessions(){
-    fetch('/api/ai/chats').then(function(r){return r.json();}).then(function(d){
-      sessions=(d&&d.chats)||[];markSessionStatus();renderSessions();
-    }).catch(function(){});
+    sessionsLoading=true;sessionsError='';renderSessions();
+    return apiFetch('/api/ai/chats').then(function(d){
+      sessionsLoading=false;sessionsError='';
+      sessions=(d&&d.chats)||[];
+      markSessionStatus();
+    }).catch(function(e){
+      sessionsLoading=false;sessionsError=e.message||'网络异常';
+      renderSessions();showToast('会话列表加载失败：'+sessionsError,true);
+    });
   }
   function markSessionStatus(status){
     for(var i=0;i<sessions.length;i++)if(sessions[i].sid===curSid)sessions[i].status=status;
     renderSessions();
   }
   function togglePin(s){
-    fetch('/api/ai/chats/pin',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({sid:s.sid,pinned:!s.pinned})}).then(function(r){return r.json();}).then(function(d){
+    apiFetch('/api/ai/chats/pin',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({sid:s.sid,pinned:!s.pinned})}).then(function(d){
         if(d.ok){s.pinned=!!d.pinned;renderSessions();}
-      }).catch(function(){});
+      }).catch(function(e){showToast('置顶失败：'+e.message,true);});
+  }
+  function showEmptyHint(){
+    addMessage('ai','这是空会话，发一条消息开始吧。',Date.now(),true);scroll(true);
   }
   function switchSession(s){
-    if(busy)return;
+    if(busy){pendingSwitch=s;showToast('AI 回复中，切换已排队：'+(s.name||'新对话'));return;}
     if(s.sid===curSid){closeMobileSessions();return;}
-    fetch('/api/ai/chats/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:s.sid})})
-      .then(function(r){return r.json();}).then(function(d){
-        if(!d.ok)throw new Error(d.error||'切换失败');
-        return fetch('/api/ai/chats/messages?sid='+encodeURIComponent(s.sid)).then(function(r){return r.json();}).then(function(md){
+    log.innerHTML='<div class="msg ai"><span class="who">assistant</span>正在加载会话…</div>';
+    // 先取消息再改 active：任一步失败都不会让后端 active 与前端 curSid 脱节
+    apiFetch('/api/ai/chats/messages?sid='+encodeURIComponent(s.sid)).then(function(md){
+      return apiFetch('/api/ai/chats/activate',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({sid:s.sid})}).then(function(d){
+          if(!d.ok)throw new Error(d.error||'切换失败');
           var saved=(md&&md.messages&&md.messages.length)?md.messages:loadMsgs(s.sid);
           curSid=s.sid;msgs=saved;ctxTotals=loadCtx(s.sid);saveCtx();
           try{localStorage.setItem(histKey(curSid),JSON.stringify(msgs.slice(-100)));}catch(e){}
-          renderHistory();renderSessions();closeMobileSessions();
+          renderHistory();if(!msgs.length)showEmptyHint();
+          renderSessions();closeMobileSessions();
         });
-      }).catch(function(e){localMsg('[错误] 切换会话失败：'+e.message);});
+    }).catch(function(e){
+      showToast('切换会话失败：'+e.message,true);
+      renderHistory();
+    });
   }
   function renameSession(s){
     var name=prompt('重命名会话',s.name||'新对话');if(name==null)return;
     name=name.trim().slice(0,60);if(!name)return;
-    fetch('/api/ai/chats/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:s.sid,name:name})})
-      .then(function(r){return r.json();}).then(function(){s.name=name;renderSessions();}).catch(function(){});
+    apiFetch('/api/ai/chats/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:s.sid,name:name})})
+      .then(function(){s.name=name;renderSessions();}).catch(function(e){showToast('重命名失败：'+e.message,true);});
   }
   function deleteSession(s){
     if(!confirm('删除会话“'+(s.name||'新对话')+'”？服务端与本地记录都会清除。'))return;
-    fetch('/api/ai/chats/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:s.sid})})
-      .then(function(r){return r.json();}).then(function(d){
+    apiFetch('/api/ai/chats/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:s.sid})})
+      .then(function(){
         try{localStorage.removeItem(histKey(s.sid));localStorage.removeItem(ctxKey(s.sid));}catch(e){}
         sessions=sessions.filter(function(x){return x.sid!==s.sid;});
         if(s.sid===curSid){curSid='draft';msgs=[];ctxTotals={tok:0,cost:0};log.innerHTML='';addMessage('ai','已删除会话，可开启新对话。',Date.now(),true);updateCtxBar();}
         renderSessions();
-      }).catch(function(){localMsg('[错误] 删除会话失败');});
+      }).catch(function(e){showToast('删除会话失败：'+e.message,true);});
   }
   // 点击侧栏外部只关闭移动端底部面板
   document.addEventListener('click',function(e){
@@ -1383,27 +1437,35 @@
 
   // 恢复当前会话：优先服务端持久化消息，其次本地缓存；支持旧版单桶迁移
   (function restore(){
-    fetch('/api/ai/chats').then(function(r){return r.json();}).then(function(d){
+    apiFetch('/api/ai/chats').then(function(d){
+      sessionsLoading=false;sessionsError='';
       var active=d&&d.active;
-      if(active){curSid=active;sessions=(d.chats)||[];}
-      else{loadSessions();}
+      if(active)curSid=active;
+      sessions=(d&&d.chats)||[];
+      // 关键：无论是否有 active，都必须立刻渲染会话列表，否则侧栏永远停在「加载中…」
+      renderSessions();
       try{
         var legacy=localStorage.getItem('chat_history_v1');
         if(legacy&&!loadMsgs(curSid).length){localStorage.setItem(histKey(curSid),legacy);localStorage.removeItem('chat_history_v1');}
       }catch(e){}
       ctxTotals=loadCtx(curSid);
       var local=loadMsgs(curSid);
-      if(!active){msgs=local;if(local.length)renderHistory();updateCtxBar();return;}
-      return fetch('/api/ai/chats/messages?sid='+encodeURIComponent(curSid)).then(function(r){return r.json();}).then(function(md){
+      if(!active){msgs=local;if(local.length)renderHistory();else showEmptyHint();updateCtxBar();return;}
+      return apiFetch('/api/ai/chats/messages?sid='+encodeURIComponent(curSid)).then(function(md){
         var server=(md&&md.messages)||[];
         if(server.length){
           msgs=server;
           try{localStorage.setItem(histKey(curSid),JSON.stringify(server.slice(-100)));}catch(e){}
         }else msgs=local;
-        renderHistory();updateCtxBar();
-      }).catch(function(){msgs=local;renderHistory();updateCtxBar();});
-    }).catch(function(){
+        renderHistory();if(!msgs.length)showEmptyHint();updateCtxBar();
+      }).catch(function(e){
+        msgs=local;renderHistory();if(!msgs.length)showEmptyHint();updateCtxBar();
+        showToast('加载会话消息失败，已显示本地缓存：'+e.message,true);
+      });
+    }).catch(function(e){
+      sessionsLoading=false;sessionsError=e.message||'网络异常';renderSessions();
       var saved=loadMsgs('draft');if(saved.length){msgs=saved;renderHistory();}updateCtxBar();
+      showToast('会话列表加载失败：'+sessionsError,true);
     });
   })();
   applyPermLabel();
