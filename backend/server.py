@@ -711,7 +711,7 @@ class H(BaseHTTPRequestHandler):
                 return self.json({"error": "Unauthorized"}, 401)
             if not is_admin(user):
                 return self.json({"error": "Forbidden"}, 403)
-            return self.json({"ok": True, "model": AI_MODEL, "free_only": True,
+            return self.json({"ok": True, "model": AI_MODEL, "fallback": "hy4flash",
                               "busy": AI_SEMAPHORE._value == 0})
         if u.path == "/api/ai/chats":
             if not user or not is_admin(user):
@@ -973,6 +973,13 @@ class H(BaseHTTPRequestHandler):
                                   "is_error": bool(meta.get("is_error"))})
                     except Exception:
                         pass
+                elif line.startswith("FALLBACK:"):
+                    try:
+                        fb = json.loads(line[9:])
+                    except Exception:
+                        fb = {}
+                    self.sse({"type": "fallback", "from": fb.get("from"),
+                              "to": fb.get("to"), "reason": fb.get("reason")})
                 elif line.startswith("RESULT:"):
                     saw_result = True
                     try:
@@ -988,6 +995,7 @@ class H(BaseHTTPRequestHandler):
                               "duration_api_ms": meta.get("duration_api_ms"),
                               "num_turns": meta.get("num_turns"),
                               "total_cost_usd": meta.get("total_cost_usd"),
+                              "model": meta.get("model"),
                               "usage": meta.get("usage")})
                 elif line.startswith("ERROR:"):
                     try:
