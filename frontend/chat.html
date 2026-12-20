@@ -17,9 +17,10 @@
 .model-pill .caret{font-size:9px;opacity:.7;transition:transform .16s}
 .model-pill.open .caret{transform:rotate(180deg)}
 .model-pill.fallback{border-color:rgba(251,191,36,.5);color:#fbbf24;background:rgba(251,191,36,.08)}
-.model-menu{display:none;position:absolute;top:calc(100% + 8px);left:0;z-index:50;min-width:230px;padding:6px;background:var(--surface-2,#161c24);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.45)}
+.model-menu{display:none;position:absolute;top:calc(100% + 8px);left:0;z-index:50;min-width:250px;max-height:min(70vh,560px);overflow-y:auto;padding:6px;background:var(--surface-2,#161c24);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.45)}
 .model-menu.on{display:block}
-.model-menu .mm-head{padding:6px 10px 8px;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+.model-menu .mm-head{padding:6px 10px 8px;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line);margin-bottom:4px}
+.model-group{padding:8px 10px 3px;font-size:10px;letter-spacing:.5px;color:var(--muted);text-transform:uppercase;opacity:.8}
 .model-opt{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--txt);padding:9px 10px;border-radius:8px;cursor:pointer;font-size:13px}
 .model-opt:hover{background:rgba(255,255,255,.07)}
 .model-opt.sel{background:rgba(127,216,164,.1);color:var(--signal)}
@@ -289,8 +290,7 @@
         <button class="model-pill" id="model-pill" onclick="toggleModelMenu()" title="选择模型" aria-haspopup="true" aria-expanded="false"><span id="model-label">hy4flash-free</span><span class="caret">▾</span></button>
         <div class="model-menu" id="model-menu">
           <div class="mm-head">选择模型</div>
-          <button type="button" class="model-opt sel" data-model="hy4flash-free" onclick="pickModel('hy4flash-free')"><span class="mo-name">hy4flash-free</span><span class="mo-desc">免费 · 额度不足时自动回退</span></button>
-          <button type="button" class="model-opt" data-model="hy4flash" onclick="pickModel('hy4flash')"><span class="mo-name">hy4flash</span><span class="mo-desc">稳定 · 不受免费额度限制</span></button>
+          <div id="model-opts"><div class="session-empty">加载中…</div></div>
         </div>
       </div>
       <button class="btn" id="sessions-btn" onclick="toggleSessions()" title="会话列表">☰ 会话</button>
@@ -304,7 +304,7 @@
   </div>
   <div class="chat-layout">
     <div class="card chat-card">
-      <div class="chat-log" id="log"><div class="msg ai"><span class="who">assistant</span>你好，我是你的私人助手。点击右上角模型标签可随时在「免费」与「稳定」模型间切换，当前模型不可用时会自动回退。有什么可以帮你？</div></div>
+      <div class="chat-log" id="log"><div class="msg ai"><span class="who">assistant</span>你好，我是你的私人助手。点击右上角模型标签可切换模型（混元 / DeepSeek / GLM / Kimi / MiniMax 等），当前模型不可用时会自动回退。有什么可以帮你？</div></div>
       <div class="chat-bar">
         <input type="file" id="file" multiple hidden>
         <div class="attach-wrap">
@@ -393,14 +393,60 @@
   var MAX_ATTACH=6;
 
   // ---------- 模型选择（主动选择 + 失败回退提示） ----------
-  var MODEL_KEY='chat_model_v1',selectedModel='hy4flash-free',modelFallback=false;
-  try{var sm=localStorage.getItem(MODEL_KEY);if(sm==='hy4flash-free'||sm==='hy4flash')selectedModel=sm;}catch(e){}
+  var MODEL_KEY='chat_model_v1',selectedModel='hy4flash-free',modelFallback=false,availableModels=[];
+  // 模型展示元数据：分组、简称、说明（未列出的模型用通用描述）
+  var MODEL_META={
+    'hy4flash-free':{g:'混元',n:'hy4flash-free',d:'免费 · 额度不足自动回退'},
+    'hy4flash':{g:'混元',n:'hy4flash',d:'稳定 · 不受免费额度限制'},
+    'hy4std':{g:'混元',n:'hy4std',d:'标准版'},
+    'deepseek-v4.1-flash':{g:'DeepSeek',n:'DeepSeek v4.1 Flash',d:'快速 · 新模型'},
+    'deepseek-v4-pro':{g:'DeepSeek',n:'DeepSeek v4 Pro',d:'专业版'},
+    'glm-5.4':{g:'GLM',n:'GLM 5.4',d:'智谱最新'},
+    'glm-5.3':{g:'GLM',n:'GLM 5.3',d:''},
+    'glm-5.3-flash':{g:'GLM',n:'GLM 5.3 Flash',d:'快速版'},
+    'glm-5.2':{g:'GLM',n:'GLM 5.2',d:''},
+    'kimi-k3.1-pro':{g:'Kimi',n:'Kimi K3.1 Pro',d:'专业版'},
+    'kimi-k3-1':{g:'Kimi',n:'Kimi K3.1',d:''},
+    'kimi-k2.8-preview':{g:'Kimi',n:'Kimi K2.8 Preview',d:'预览版'},
+    'minimax-m4':{g:'MiniMax',n:'MiniMax M4',d:''},
+    'minimax-m4-highspeed':{g:'MiniMax',n:'MiniMax M4 高速',d:'高速版'},
+    'minimax-m3.1-flash':{g:'MiniMax',n:'MiniMax M3.1 Flash',d:'快速版'},
+    'step-5':{g:'阶跃',n:'Step 5',d:''},
+    'mimo-v2.6-pro':{g:'MiMo',n:'MiMo v2.6 Pro',d:''},
+    'space-bunny':{g:'其他',n:'Space Bunny',d:''}
+  };
+  function modelMeta(m){return MODEL_META[m]||{g:'其他',n:m,d:''};}
+  try{var sm=localStorage.getItem(MODEL_KEY);if(sm)selectedModel=sm;}catch(e){}
   function applyModelLabel(){
     var label=document.getElementById('model-label'),pill=document.getElementById('model-pill');
-    var desc=selectedModel==='hy4flash'?'稳定模型 · 不受免费额度限制':'免费模型 · 额度不足时自动回退';
-    if(label)label.textContent=modelFallback?(selectedModel+' → 回退'):selectedModel;
-    if(pill){pill.classList.toggle('fallback',!!modelFallback);pill.title='当前模型：'+selectedModel+'（点击切换）';}
-    var sub=document.getElementById('chat-sub');if(sub)sub.textContent=desc+' · 点击模型标签可切换';
+    var meta=modelMeta(selectedModel);
+    if(label)label.textContent=modelFallback?(meta.n+' → 回退'):meta.n;
+    if(pill){pill.classList.toggle('fallback',!!modelFallback);pill.title='当前模型：'+meta.n+'（'+selectedModel+'，点击切换）';}
+    var sub=document.getElementById('chat-sub');if(sub)sub.textContent=meta.d?(meta.d+' · 点击模型标签可切换'):('当前 '+meta.n+' · 点击模型标签可切换');
+  }
+  function renderModelOptions(models){
+    availableModels=models||[];
+    var box=document.getElementById('model-opts');if(!box)return;
+    box.innerHTML='';
+    var groups={},order=[];
+    availableModels.forEach(function(m){
+      var g=modelMeta(m).g;
+      if(!groups[g]){groups[g]=[];order.push(g);}
+      groups[g].push(m);
+    });
+    order.forEach(function(g){
+      var hd=document.createElement('div');hd.className='model-group';hd.textContent=g;box.appendChild(hd);
+      groups[g].forEach(function(m){
+        var meta=modelMeta(m),b=document.createElement('button');
+        b.type='button';b.className='model-opt'+(m===selectedModel?' sel':'');
+        b.setAttribute('data-model',m);
+        var nm=document.createElement('span');nm.className='mo-name';nm.textContent=meta.n;b.appendChild(nm);
+        if(meta.d){var ds=document.createElement('span');ds.className='mo-desc';ds.textContent=meta.d;b.appendChild(ds);}
+        b.onclick=function(){pickModel(m);};
+        box.appendChild(b);
+      });
+    });
+    if(!availableModels.length)box.innerHTML='<div class="session-empty">无可用模型</div>';
   }
   window.toggleModelMenu=function(){
     if(busy)return;
@@ -1338,13 +1384,15 @@
   };
 
   // ---------- 初始化 ----------
-  // 初始化模型选择器：恢复本地选择（status 仅用于确认可用模型列表）
-  (function initModel(){
-    var opts=document.querySelectorAll('.model-opt');
-    for(var i=0;i<opts.length;i++)opts[i].classList.toggle('sel',opts[i].getAttribute('data-model')===selectedModel);
-    applyModelLabel();
-  })();
-  fetch('/api/ai/status').then(function(r){return r.json();}).catch(function(){});
+  // 初始化模型选择器：从 status 拉取后端可用模型列表并渲染
+  applyModelLabel();
+  fetch('/api/ai/status').then(function(r){return r.json();}).then(function(d){
+    if(d&&d.models&&d.models.length){
+      renderModelOptions(d.models);
+      // 若本地保存的模型已不在可用列表，回退到默认
+      if(d.models.indexOf(selectedModel)<0){selectedModel=d.model||'hy4flash-free';applyModelLabel();}
+    }
+  }).catch(function(){renderModelOptions(['hy4flash-free','hy4flash']);});
   fetch('/api/me').then(function(r){return r.json();}).then(function(d){
     termAllowed=!!(d&&d.is_owner);
     if(!termAllowed){document.getElementById('shell-box').style.display='none';document.getElementById('shell-denied').style.display='block';}

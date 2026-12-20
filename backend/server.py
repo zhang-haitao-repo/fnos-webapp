@@ -28,6 +28,15 @@ PBKDF2_ROUNDS = 260000
 CODE_TTL = 600
 SESSION_TTL = 7 * 86400
 AI_MODEL = "hy4flash-free"
+# 与 ai_worker.py 保持一致：CLI 支持的全部模型白名单
+AVAILABLE_MODELS = {
+    "hy4flash-free", "hy4flash", "hy4std",
+    "deepseek-v4.1-flash", "deepseek-v4-pro",
+    "glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.2",
+    "kimi-k3.1-pro", "kimi-k3-1", "kimi-k2.8-preview",
+    "minimax-m4", "minimax-m4-highspeed", "minimax-m3.1-flash",
+    "step-5", "mimo-v2.6-pro", "space-bunny",
+}
 AI_PY = "/home/zht/webapp/data/codebuddy-venv/bin/python"
 AI_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ai_worker.py")
 AI_SEMAPHORE = threading.Semaphore(1)
@@ -712,6 +721,7 @@ class H(BaseHTTPRequestHandler):
             if not is_admin(user):
                 return self.json({"error": "Forbidden"}, 403)
             return self.json({"ok": True, "model": AI_MODEL, "fallback": "hy4flash",
+                              "models": sorted(AVAILABLE_MODELS),
                               "busy": AI_SEMAPHORE._value == 0})
         if u.path == "/api/ai/chats":
             if not user or not is_admin(user):
@@ -932,7 +942,7 @@ class H(BaseHTTPRequestHandler):
                 p = self._upload_path(user["id"], fid if isinstance(fid, str) else "")
                 if p and os.path.isfile(p):
                     image_paths.append(p)
-            wanted_model = data.get("model") if data.get("model") in ("hy4flash-free", "hy4flash") else None
+            wanted_model = data.get("model") if data.get("model") in AVAILABLE_MODELS else None
             payload = json.dumps({"prompt": prompt, "session_id": sid, "model": wanted_model,
                                   "workdir": AI_WORKDIR, "images": image_paths}, ensure_ascii=False)
             try:

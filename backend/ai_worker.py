@@ -15,9 +15,18 @@ from codebuddy_agent_sdk import (
     query,
 )
 
-# 可用模型白名单。默认免费优先；前端可指定首选模型，失败时回退到另一个。
-MODELS = ["hy4flash-free", "hy4flash"]
+# CLI 支持的全部模型（来自 codebuddy --help），作为白名单。
+AVAILABLE_MODELS = [
+    "hy4flash-free", "hy4flash", "hy4std",
+    "deepseek-v4.1-flash", "deepseek-v4-pro",
+    "glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.2",
+    "kimi-k3.1-pro", "kimi-k3-1", "kimi-k2.8-preview",
+    "minimax-m4", "minimax-m4-highspeed", "minimax-m3.1-flash",
+    "step-5", "mimo-v2.6-pro", "space-bunny",
+]
 DEFAULT_MODEL = "hy4flash-free"
+# 回退只在这两个兜底模型间进行，不遍历全部模型
+FALLBACK_MODELS = ["hy4flash-free", "hy4flash"]
 CLI = "/home/zht/webapp/data/codebuddy-home/.local/bin/codebuddy"
 WORKDIR = "/home/zht/codebuddy-work"
 # 隔离环境的 token 会被 CLI 重写成普通文件（rename 覆盖，软链接会被冲掉），
@@ -151,9 +160,11 @@ async def main():
     prompt = (payload.get("prompt") or "").strip()
     resume = payload.get("session_id") or None
     workdir = payload.get("workdir") or os.environ.get("CODEBUDDY_WORKDIR") or WORKDIR
-    # 前端指定的首选模型（白名单校验），失败时回退到另一个可用模型。
+    # 前端指定的首选模型（白名单校验），失败时回退到兜底模型。
     wanted = (payload.get("model") or "").strip()
-    models = ([wanted] + [m for m in MODELS if m != wanted]) if wanted in MODELS else list(MODELS)
+    if wanted not in AVAILABLE_MODELS:
+        wanted = DEFAULT_MODEL
+    models = [wanted] + [m for m in FALLBACK_MODELS if m != wanted]
     if not prompt:
         print("ERROR:" + json.dumps({"message": "empty prompt"}, ensure_ascii=False), flush=True)
         return
