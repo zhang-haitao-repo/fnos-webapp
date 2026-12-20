@@ -786,7 +786,12 @@ class H(BaseHTTPRequestHandler):
                     if meta.get("session_id"):
                         set_ai_session(user["id"], meta["session_id"])
                     self.sse({"type": "result", "subtype": meta.get("subtype"),
-                              "is_error": meta.get("is_error"), "errors": meta.get("errors")})
+                              "is_error": meta.get("is_error"), "errors": meta.get("errors"),
+                              "duration_ms": meta.get("duration_ms"),
+                              "duration_api_ms": meta.get("duration_api_ms"),
+                              "num_turns": meta.get("num_turns"),
+                              "total_cost_usd": meta.get("total_cost_usd"),
+                              "usage": meta.get("usage")})
                 elif line.startswith("ERROR:"):
                     try:
                         meta = json.loads(line[6:])

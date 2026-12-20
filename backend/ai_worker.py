@@ -75,11 +75,26 @@ async def main():
     try:
         async for msg in query(prompt=prompt, options=options):
             if isinstance(msg, ResultMessage):
+                usage = getattr(msg, "usage", None)
+                def _u(name):
+                    if not usage:
+                        return 0
+                    return getattr(usage, name, 0) or 0
                 print("RESULT:" + json.dumps({
                     "session_id": msg.session_id,
                     "subtype": msg.subtype,
                     "is_error": msg.is_error,
                     "errors": msg.errors,
+                    "duration_ms": getattr(msg, "duration_ms", None),
+                    "duration_api_ms": getattr(msg, "duration_api_ms", None),
+                    "num_turns": getattr(msg, "num_turns", None),
+                    "total_cost_usd": getattr(msg, "total_cost_usd", None),
+                    "usage": {
+                        "input_tokens": _u("input_tokens"),
+                        "output_tokens": _u("output_tokens"),
+                        "cache_read_input_tokens": _u("cache_read_input_tokens"),
+                        "cache_creation_input_tokens": _u("cache_creation_input_tokens"),
+                    } if usage else None,
                 }, ensure_ascii=False), flush=True)
                 if msg.is_error:
                     return
