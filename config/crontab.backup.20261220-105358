@@ -1,0 +1,4 @@
+@reboot /home/zht/webapp/scripts/ensure-funnel.sh >> /home/zht/webapp/logs/funnel-watchdog.log 2>&1
+*/5 * * * * /home/zht/webapp/scripts/ensure-funnel.sh >> /home/zht/webapp/logs/funnel-watchdog.log 2>&1
+0 8 * * * bash /home/zht/git-repo/ai-frontiers-report/deploy/daily_run_with_git.sh >> /home/zht/git-repo/ai-frontiers-report/logs/daily.log 2>&1
+0 9 * * * /home/zht/webapp/data/codebuddy-venv/bin/python /home/zht/webapp/scripts/token_reminder.py >> /home/zht/webapp/logs/token_reminder.log 2>&1

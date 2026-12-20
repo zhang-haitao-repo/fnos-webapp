@@ -489,9 +489,28 @@
   input.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!composing){e.preventDefault();sendChat();}});
   input.addEventListener('input',autoGrow);
 
+  function localMsg(text){
+    var el=addMessage('ai',text,Date.now(),true); // addMessage 已做 mdRender
+    scroll();return el;
+  }
   window.sendChat=function(){
     if(busy)return;
     var text=input.value.trim();if(!text)return;
+    // 斜杠命令：本地处理，不发给 AI
+    if(text.charAt(0)==='/'){
+      var cmd=text.split(/\s+/)[0].toLowerCase(),arg=text.slice(cmd.length).trim();
+      if(cmd==='/help'){
+        localMsg('**可用命令**\n\n- `/help` 显示本帮助\n- `/clear` 清空当前对话\n- `/new` 新建对话（同 /clear）\n- `/status` 查看模型与会话状态\n\n普通消息直接发送即可。');
+      }else if(cmd==='/clear'||cmd==='/new'){
+        clearChat();
+      }else if(cmd==='/status'){
+        var pill=document.querySelector('.model-pill');
+        localMsg('**状态**\n\n- 模型：'+(pill?pill.textContent.trim():'未知')+'\n- 消息数：'+msgs.length+'\n- 当前运行中：'+(busy?'是':'否'));
+      }else{
+        localMsg('未知命令 `'+cmd+'`。输入 `/help` 查看可用命令。');
+      }
+      input.value='';autoGrow();input.focus();return;
+    }
     input.value='';autoGrow();input.focus();
     sendPrompt(text,false);
   };
@@ -525,7 +544,9 @@
           else if(d.type==='tool'){addTool(bubble,'tool',d.name,{input:d.input});}
           else if(d.type==='toolresult'){addTool(bubble,'toolresult',d.name,{content:d.content,is_error:d.is_error});}
           else if(d.type==='error'){
-            var hint=d.code==='BUSY'?'（AI 正忙，可点下方「重试」）':(d.code==='NO_RESULT'?'（可点下方「重试」）':'');
+            var hint=d.code==='BUSY'?'（AI 正忙，可点下方「重试」）'
+              :(d.code==='MAX_TURNS'?'（任务步骤过多，可简化请求后重试，或点「重试」继续）'
+              :(d.code==='NO_RESULT'?'（可点下方「重试」）':''));
             raw+=(got?'\n\n':'')+'[错误] '+d.message+(hint?' '+hint:'');got=true;body.textContent=raw;scroll();
           }
           else if(d.type==='result'){

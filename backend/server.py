@@ -798,7 +798,7 @@ class H(BaseHTTPRequestHandler):
                     except Exception:
                         meta = {"message": line[6:]}
                     self.sse({"type": "error", "message": meta.get("message", "AI 调用失败"),
-                              "code": meta.get("code", "AI_ERROR")})
+                              "code": meta.get("code", "AI_ERROR"), "detail": meta.get("message", "")})
             if not saw_result:
                 self.sse({"type": "error", "message": "AI 未返回结果，请稍后重试", "code": "NO_RESULT"})
             self.sse({"type": "done"})

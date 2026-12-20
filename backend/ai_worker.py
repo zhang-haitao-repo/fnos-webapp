@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import shutil
 import sys
 
 from codebuddy_agent_sdk import (
@@ -17,6 +18,25 @@ from codebuddy_agent_sdk import (
 MODEL = "hy4flash"
 CLI = "/home/zht/webapp/data/codebuddy-home/.local/bin/codebuddy"
 WORKDIR = "/home/zht/codebuddy-work"
+# 隔离环境的 token 会被 CLI 重写成普通文件（rename 覆盖，软链接会被冲掉），
+# 因此每次查询前从主会话同步一份最新的 token，避免隔离 token 过期导致 401。
+MAIN_TOKEN = "/home/zht/.local/share/CodeBuddyExtension/Data/Public/auth/Tencent-Cloud.coding-copilot.info"
+LOCAL_TOKEN = ("/home/zht/webapp/data/codebuddy-home/.local/share/"
+               "CodeBuddyExtension/Data/Public/auth/Tencent-Cloud.coding-copilot.info")
+
+
+def sync_token():
+    """用主会话当前 token 覆盖隔离环境 token，防止隔离 token 过期被服务端拒绝。"""
+    try:
+        shutil.copyfile(MAIN_TOKEN, LOCAL_TOKEN)
+        # 清理 logout 遗留标记，避免 reminder 脚本 logout 后即使 token 被覆盖仍读不到。
+        for suffix in (".logged-out", ".logout-origin.json"):
+            try:
+                os.remove(LOCAL_TOKEN + suffix)
+            except OSError:
+                pass
+    except OSError as exc:
+        print("WARN:token sync failed: %s" % exc, flush=True)
 
 
 async def main():
@@ -32,6 +52,8 @@ async def main():
         print("ERROR:" + json.dumps({"message": "empty prompt"}, ensure_ascii=False), flush=True)
         return
 
+    sync_token()
+
     options = CodeBuddyAgentOptions(
         model=MODEL,
         permission_mode="bypassPermissions",
@@ -43,7 +65,7 @@ async def main():
         codebuddy_code_path=CLI,
         cwd=workdir,
         resume=resume,
-        max_turns=32,
+        max_turns=int(os.environ.get("AI_MAX_TURNS", "100")),
         persist_session=True,
     )
     tool_names = {}
@@ -104,7 +126,9 @@ async def main():
                 for block in blocks:
                     emit(block)
     except Exception as exc:
-        print("ERROR:" + json.dumps({"message": str(exc)}, ensure_ascii=False), flush=True)
+        msg = str(exc)
+        code = "MAX_TURNS" if "max turns" in msg.lower() else "AI_ERROR"
+        print("ERROR:" + json.dumps({"message": msg, "code": code}, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":
