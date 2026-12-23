@@ -197,31 +197,9 @@
 .tool-step pre{margin:0;padding:0 11px 10px;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto}
 .tool-step .tool-tag{font-size:9px;letter-spacing:.5px;padding:1px 6px;border-radius:4px;margin-left:6px;background:rgba(255,255,255,.08);color:var(--muted)}
 .tool-step .tool-progress{display:inline-block;width:8px;height:8px;margin-left:6px;border:2px solid rgba(251,191,36,.3);border-top-color:var(--state-warn);border-radius:50%;animation:spin .7s linear infinite;vertical-align:-1px}
-.tool-step .tool-ms{font-size:10px;color:var(--muted);margin-left:6px;opacity:.8}
 .tool-step.running summary{color:var(--state-warn)}
 .tool-step.done summary{color:var(--state-ok)}
 .tool-step.error summary{color:var(--state-error)}
-/* 每轮执行进度条 */
-.run-progress{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:6px 10px;border:1px solid var(--line);border-left:2px solid var(--state-info);border-radius:8px;background:rgba(125,211,252,.05);font-family:var(--mono);font-size:11px;color:var(--muted)}
-.run-progress.error{border-left-color:var(--state-error);background:var(--state-error-bg)}
-.run-progress.done{border-left-color:var(--state-ok);background:var(--state-ok-bg)}
-.run-progress .rp-bar{flex:1;min-width:48px;height:3px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}
-.run-progress .rp-bar i{display:block;height:100%;width:0;background:var(--state-info);transition:width .25s}
-.run-progress.done .rp-bar i{background:var(--state-ok)}
-.run-progress.error .rp-bar i{background:var(--state-error)}
-/* 顶部运行阶段状态条 */
-.stage-bar{display:none;align-items:center;gap:9px;flex:none;padding:6px 16px;border-bottom:1px solid var(--line);background:rgba(125,211,252,.07);font-family:var(--mono);font-size:11px;color:var(--state-info)}
-.stage-bar.on{display:flex}
-.stage-bar .stage-dot{width:7px;height:7px;border-radius:50%;background:var(--state-info);box-shadow:0 0 8px rgba(125,211,252,.6);animation:pulse 1.4s infinite ease-in-out}
-@keyframes pulse{50%{opacity:.3}}
-.stage-bar .stage-right{margin-left:auto;color:var(--muted)}
-/* Plan → Build 状态链 */
-.plan-steps{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 9px;font-family:var(--mono);font-size:11px}
-.plan-steps span{padding:2px 8px;border:1px solid var(--line);border-radius:99px;color:var(--muted)}
-.plan-steps span.active{border-color:var(--state-plan);color:var(--state-plan);background:var(--state-plan-bg)}
-.plan-steps span.done{border-color:var(--state-ok);color:var(--state-ok);background:var(--state-ok-bg)}
-.plan-steps span.failed{border-color:var(--state-error);color:var(--state-error);background:var(--state-error-bg)}
-.plan-steps em{font-style:normal;opacity:.5}
 /* diff 视图 */
 .tool-diff{margin:0;padding:8px 0;font-family:var(--mono);font-size:11px;line-height:1.5;overflow:auto;max-height:220px}
 .tool-diff .dl{padding:1px 11px;white-space:pre-wrap;word-break:break-all}
@@ -236,8 +214,6 @@
 .ctx-bar .ctx-meter i{display:block;height:100%;background:var(--signal);transition:width .3s}
 .ctx-bar .ctx-meter.hot i{background:var(--state-warn)}
 .ctx-bar .ctx-meter.full i{background:var(--state-error)}
-.ctx-bar .ctx-spark{display:inline-flex;align-items:flex-end;gap:2px;height:11px}
-.ctx-bar .ctx-spark i{display:block;width:3px;min-height:2px;border-radius:1px;background:var(--state-info);opacity:.75}
 .ctx-bar .ctx-act{margin-left:auto;display:flex;gap:10px;align-items:center}
 .ctx-bar .ctx-act button{border:0;background:none;color:var(--muted);font-size:11px;font-family:var(--mono);cursor:pointer;padding:2px 4px}
 .ctx-bar .ctx-act button:hover{color:var(--txt);text-decoration:underline}
@@ -299,7 +275,7 @@
 .q-custom:focus{border-color:var(--state-plan)}
 .q-summary{color:var(--state-ok);font-size:12px;line-height:1.7}
 /* 空状态欢迎卡 */
-.welcome-card{align-self:center;width:min(560px,100%);margin:auto 0;padding:28px 30px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(160deg,rgba(127,216,164,.05),rgba(255,255,255,.015))}
+.welcome-card{align-self:center;width:min(520px,100%);margin:auto 0;padding:22px 24px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.015)}
 .welcome-card .w-tag{font-family:var(--mono);font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:var(--state-ok)}
 .welcome-card h2{font-size:20px;font-weight:600;margin:7px 0 6px}
 .welcome-card .w-sub{font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:18px}
@@ -356,7 +332,6 @@
   .chat-log .msg.ai{max-width:100%;padding:6px 0}
   .welcome-card{padding:20px 18px}
   .welcome-grid{grid-template-columns:1fr}
-  .stage-bar{padding:6px 12px;font-size:10px}
   .msg .who{font-size:11px}
   .chat-bar{padding:10px;gap:7px;flex-wrap:wrap}
   .chat-bar textarea{font-size:16px;min-height:46px;flex-basis:100%;order:1}
@@ -415,7 +390,6 @@
       <div id="session-list" class="sd-list"><div class="session-empty">加载中…</div></div>
     </aside>
     <div class="card chat-card">
-      <div class="stage-bar" id="stage-bar" role="status" aria-live="polite"><span class="stage-dot"></span><span id="stage-text">准备中…</span><span class="stage-right" id="stage-right"></span></div>
       <div class="chat-log" id="log"><div class="msg ai"><span class="who">assistant</span>你好，我是你的私人助手。点击右上角模型标签可切换模型（混元 / DeepSeek / GLM / Kimi / MiniMax 等），当前模型不可用时会自动回退。有什么可以帮你？</div></div>
       <div class="chat-bar" style="position:relative">
         <input type="file" id="file" multiple hidden>
@@ -438,8 +412,6 @@
         <span>费用 <b id="ctx-cost">$0</b></span>
         <span>首字 <b id="ctx-ttfb">—</b></span>
         <span id="ctx-pct" title="按当前模型窗口估算当前上下文占用"></span>
-        <span id="ctx-cache"></span>
-        <span class="ctx-spark" id="ctx-spark" title="最近 10 轮 token 用量"></span>
         <span id="ctx-attach"></span>
         <span class="ctx-warn" id="ctx-warn" style="display:none">⚠ 已接近预算</span>
         <span class="ctx-act"><button id="perm-toggle" onclick="togglePerm()" title="切换工具权限模式">🛡 宽松</button><button onclick="showRaw()" title="查看原始消息">原始消息</button></span>
@@ -865,7 +837,6 @@
     var bar=document.querySelector('.chat-bar');if(bar)bar.classList.toggle('busy',v);
     document.getElementById('stop').classList.toggle('on',v);
     if(!v){activeBubble=null;abortCtrl=null;streamNode=null;if(streamRAF){cancelAnimationFrame(streamRAF);streamRAF=0;}
-      setStage('');
       var stopBtn=document.getElementById('stop');if(stopBtn)stopBtn.textContent='停止';
       if(pendingSwitch){var next=pendingSwitch;pendingSwitch=null;setTimeout(function(){switchSession(next);},0);}}
   }
@@ -891,40 +862,6 @@
     ];
     for(var i=0;i<map.length;i++)if(n.indexOf(map[i][0])>=0)return map[i][1];
     return String(name||'工具');
-  }
-  function setStage(text,right){
-    var bar=document.getElementById('stage-bar');
-    if(!bar)return;
-    if(!text){bar.classList.remove('on');return;}
-    bar.classList.add('on');
-    document.getElementById('stage-text').textContent=text;
-    document.getElementById('stage-right').textContent=right||'';
-  }
-  function makeRunProgress(bubble){
-    var el=document.createElement('div');el.className='run-progress';
-    el.innerHTML='<span class="rp-stage">准备中</span><span class="rp-bar"><i></i></span><span class="rp-count">工具 0</span><span class="rp-time">0.0s</span>';
-    bubble.querySelector('.tools').parentNode.insertBefore(el,bubble.querySelector('.tools'));
-    return el;
-  }
-  function updateRunProgress(bubble,kind){
-    var el=bubble&&bubble._runProgress;if(!el)return;
-    var st=bubble._runStats||(bubble._runStats={started:0,done:0,failed:0,running:0});
-    if(kind==='tool'){st.started++;st.running++;}
-    else if(kind==='result'){st.running=Math.max(0,st.running-1);st.done++;}
-    else if(kind==='error'){st.running=Math.max(0,st.running-1);st.failed++;}
-    var total=st.started||1,ok=st.done+st.failed;
-    var pct=st.failed?100:Math.round(ok/total*100);
-    var stage=el.querySelector('.rp-stage');
-    stage.textContent=st.failed?'失败 '+st.failed:(st.running?'执行中 '+(st.done+st.failed)+'/'+st.started:(st.started?'完成':'生成中'));
-    el.querySelector('.rp-bar i').style.width=pct+'%';
-    el.querySelector('.rp-count').textContent='工具 '+st.started;
-    el.classList.toggle('error',!!st.failed);
-    if(kind==='finish'){
-      el.classList.toggle('done',!st.failed);
-      var sec=((Date.now()-(bubble._runAt||Date.now()))/1000).toFixed(1)+'s';
-      el.querySelector('.rp-time').textContent=sec;
-      stage.textContent=(st.failed?'✗ 失败 ':'✓ 完成 ')+st.started+' 个工具 · '+sec;
-    }
   }
   function renderDiff(container,content){
     var s=String(content||''),lines=s.split('\n');
@@ -952,7 +889,7 @@
       body.textContent=typeof inp==='string'?inp:JSON.stringify(inp||data,null,2);
       d.appendChild(sum);d.appendChild(body);box.appendChild(d);
       if(!bubble._pending)bubble._pending=[];
-      bubble._pending.push({d:d,sum:sum,body:body,name:name,done:false,t0:Date.now()});
+      bubble._pending.push({d:d,sum:sum,body:body,name:name,done:false});
     }else{
       var pend=bubble._pending||[],hit=null;
       for(i=pend.length-1;i>=0;i--){if(pend[i].name===name&&!pend[i].done){hit=pend[i];hit.done=true;break;}}
@@ -964,8 +901,7 @@
       }
       d.className='tool-step '+(isErr?'error':'done');
       d.open=!!isErr;
-      var ms=hit?('<span class="tool-ms">'+((Date.now()-hit.t0)/1000).toFixed(1)+'s</span>'):'';
-      sum.innerHTML=escHtml((isErr?'✗ ':'✓ ')+toolIcon(name)+' '+label)+ms+(isErr?'<span class="tool-tag">错误</span>':'');
+      sum.innerHTML=escHtml((isErr?'✗ ':'✓ ')+toolIcon(name)+' '+label)+(isErr?'<span class="tool-tag">错误</span>':'');
       body.innerHTML='';
       renderDiff(body,data.content);
     }
@@ -975,7 +911,7 @@
   // ---------- 对话历史（localStorage 缓存 + 服务端持久化） ----------
   // 历史 key 用后端 ai_chats 的 sid（等于 SDK 真实 UUID）；无 sid 的临时会话用 'draft'。
   var msgs=[],abortCtrl=null,activeBubble=null,curSid='draft',sessions=[],ctxTotals={tok:0,cost:0,cur:0,hit:0};
-  var permMode='bypass',branchInfo=null,syncTimer=null,streamNode=null,streamRAF=0,pendingSwitch=null,activePlanSteps=null;
+  var permMode='bypass',branchInfo=null,syncTimer=null,streamNode=null,streamRAF=0,pendingSwitch=null,activePlanHead=null;
   function histKey(sid){return 'chat_history_v2_'+(sid||'draft');}
   function ctxKey(sid){return 'chat_ctx_v2_'+(sid||'draft');}
   function loadMsgs(sid){try{return JSON.parse(localStorage.getItem(histKey(sid))||'[]');}catch(e){return [];}}
@@ -1039,21 +975,9 @@
     var meter=document.getElementById('ctx-pct');
     var cls=pct>=90?' full':(pct>=75?' hot':'');
     meter.innerHTML='上下文 <span class="ctx-meter'+cls+'"><i style="width:'+pct+'%"></i></span> '+pct+'%';
-    meter.title='当前上下文 ≈ '+cur.toLocaleString()+' / '+win.toLocaleString()+
-      ' tokens（'+selectedModel+'，'+(CTX_WINDOWS[selectedModel]?'模型窗口':'CLI 默认估算窗口')+'）';
-    var cache=document.getElementById('ctx-cache');
-    cache.textContent=cur?('缓存命中 '+Math.round((ctxTotals.hit||0)*100)+'%'):'';
-    // 最近 10 轮用量迷你柱：直观看出哪一轮上下文涨得最快
-    var spark=document.getElementById('ctx-spark');
-    var recent=[];
-    for(var i=msgs.length-1;i>=0&&recent.length<10;i--){
-      var u=msgs[i]&&msgs[i].usage;
-      if(u){var t=turnInputTokens(u)+(u.output_tokens||0);if(t>0)recent.unshift(t);}
-    }
-    var max=Math.max.apply(null,recent.concat([1]));
-    spark.innerHTML=recent.map(function(t){
-      return '<i style="height:'+Math.max(2,Math.round(t/max*11))+'px" title="本轮 '+t.toLocaleString()+' tokens"></i>';
-    }).join('');
+    meter.title='当前上下文 ≈ '+cur.toLocaleString()+' / '+win.toLocaleString()+' tokens'+
+      (cur?' · 缓存命中 '+Math.round((ctxTotals.hit||0)*100)+'%':'')+
+      '（'+selectedModel+'，'+(CTX_WINDOWS[selectedModel]?'模型窗口':'CLI 默认估算窗口')+'）';
     var att=0;for(var j=0;j<msgs.length;j++)if(msgs[j].attachments)att+=msgs[j].attachments;
     document.getElementById('ctx-attach').textContent=att?'附件 '+att:'';
     var warn=ctxTotals.cost>=CTX_COST_WARN||cur>=ctxWarnAt(selectedModel);
@@ -1190,6 +1114,7 @@
     var cost=m.cost?('$'+Number(m.cost).toFixed(4)):'—';
     el.innerHTML='<span>耗时 <b>'+escHtml(dur)+'</b></span>'+(m.ttfb?'<span>首字 <b>'+(m.ttfb/1000).toFixed(1)+'s</b></span>':'')+
       '<span>Token <b>'+(tok||'—')+'</b></span>'+(hit?'<span>缓存 <b>'+hit+'%</b></span>':'')+
+      (m.toolCount?'<span>工具 <b>'+m.toolCount+'</b></span>':'')+
       '<span>费用 <b>'+escHtml(cost)+'</b></span>'+(m.model?'<span>模型 <b>'+escHtml(m.model)+'</b></span>':'');
     bubble.appendChild(el);
   }
@@ -1314,20 +1239,14 @@
     var aiIdx=msgs.length;
     var bubble=addMessage('ai','',Date.now(),false,aiIdx);
     activeBubble=bubble;
-    bubble._runAt=Date.now();bubble._runStats={started:0,done:0,failed:0,running:0};
-    bubble._runProgress=makeRunProgress(bubble);
-    var runTimer=setInterval(function(){
-      if(bubble._runProgress)bubble._runProgress.querySelector('.rp-time').textContent=
-        ((Date.now()-bubble._runAt)/1000).toFixed(1)+'s';
-    },300);
+    bubble._runStats={started:0,failed:0};
     var body=bubble.querySelector('.body-text'),raw='',got=false,runMeta=null;
     var sentAt=Date.now(),ttfbMs=null,sawError=false,thinkNode=null,thinkText='';
     function resetTurn(){
       raw='';got=false;ttfbMs=null;streamNode=null;thinkText='';thinkNode=null;
       body.innerHTML='';var tools=bubble.querySelector('.tools');if(tools){tools.innerHTML='';bubble._pending=[];}
       var old=bubble.querySelector('.think-step');if(old)old.remove();
-      bubble._runAt=Date.now();bubble._runStats={started:0,done:0,failed:0,running:0};
-      if(bubble._runProgress){bubble._runProgress.className='run-progress';bubble._runProgress.querySelector('.rp-stage').textContent='准备中';bubble._runProgress.querySelector('.rp-bar i').style.width='0%';}
+      bubble._runStats={started:0,failed:0};
     }
     function paintStream(){
       streamRAF=0;
@@ -1368,14 +1287,9 @@
           var d;try{d=JSON.parse(ev.slice(6));}catch(e){continue;}
           if(d.type==='queued'){
             body.innerHTML='<span class="thinking"><i></i><i></i><i></i> '+escHtml(d.message||'排队中…')+'</span>';
-            setStage('排队中',d.message||'');
           }
-          else if(d.type==='text'){
-            appendText(d.text);
-            if(!bubble._runStats.running)setStage('生成回复','工具 '+bubble._runStats.started);
-          }
+          else if(d.type==='text'){appendText(d.text);}
           else if(d.type==='think'){
-            setStage('思考中','工具 '+bubble._runStats.started);
             thinkText+=d.text;
             if(!thinkNode){
               var det=document.createElement('details');det.className='think-step';det.open=true;
@@ -1388,32 +1302,28 @@
           }
           else if(d.type==='tool'){
             addTool(bubble,'tool',d.name,{input:d.input});
-            updateRunProgress(bubble,'tool');
-            setStage('执行 '+toolLabel(d.name),'第 '+bubble._runStats.started+' 个工具');
+            bubble._runStats.started++;
           }
           else if(d.type==='toolresult'){
             addTool(bubble,'toolresult',d.name,{content:d.content,is_error:d.is_error});
-            updateRunProgress(bubble,d.is_error?'error':'result');
-            setStage(d.is_error?'工具失败':'执行 '+toolLabel(d.name),
-              '已完成 '+(bubble._runStats.done+bubble._runStats.failed)+'/'+bubble._runStats.started);
+            if(d.is_error)bubble._runStats.failed++;
           }
-          else if(d.type==='permission'){setStage('等待你确认','工具审批');renderPermCard(bubble,d,reqId);}
-          else if(d.type==='plan'){setStage('等待你确认','计划确认');renderPlanCard(bubble,d,reqId);}
-          else if(d.type==='question'){setStage('等待你确认','交互提问');renderQuestionCard(bubble,d,reqId);}
+          else if(d.type==='permission'){renderPermCard(bubble,d,reqId);}
+          else if(d.type==='plan'){renderPlanCard(bubble,d,reqId);}
+          else if(d.type==='question'){renderQuestionCard(bubble,d,reqId);}
           else if(d.type==='fallback'){
-            modelFallback=true;applyModelLabel();setStage('切换模型',d.from+' → '+d.to);
+            modelFallback=true;applyModelLabel();
             if(d.reset)resetTurn();
             appendText((got?'\n\n':'')+'[提示] 模型 '+d.from+' 当前不可用，已自动切换到 '+d.to+'。');
           }
           else if(d.type==='error'){
-            sawError=true;updateRunProgress(bubble,'error');
+            sawError=true;
             var hint=d.code==='BUSY'?'（排队超时，可点下方「重试」）'
               :(d.code==='MAX_TURNS'?'（任务步骤过多，可简化请求后重试）'
               :(d.code==='NO_RESULT'?'（可点下方「重试」）':''));
             appendText((got?'\n\n':'')+'[错误] '+d.message+(hint?' '+hint:''));
           }
           else if(d.type==='result'){
-            setStage('统计本轮','工具 '+bubble._runStats.started);
             // 仅当实际模型与用户选择不一致时标记回退（fallback 事件已标记）
             if(d.model&&d.model!==selectedModel){modelFallback=true;applyModelLabel();}
             // 首次 RESULT 回写真实 UUID：把 draft 历史迁移到该 sid 桶
@@ -1438,12 +1348,10 @@
       sawError=true;
       appendText((raw?'\n\n':'')+(e.name==='AbortError'?'[已停止]':'[错误] '+e.message));
     }).then(function(){
-      clearInterval(runTimer);
-      updateRunProgress(bubble,'finish');
-      if(activePlanSteps){
-        if(sawError)planStepsState(activePlanSteps,'failed');
-        else planStepsState(activePlanSteps,'done');
-        activePlanSteps=null;
+      if(activePlanHead){
+        activePlanHead.textContent=sawError?'✗ 计划执行失败，可补充说明后重试':'✅ 计划已执行完成';
+        activePlanHead.style.color=sawError?'var(--state-error)':'var(--state-ok)';
+        activePlanHead=null;
       }
       if(streamRAF){cancelAnimationFrame(streamRAF);streamRAF=0;}
       body.innerHTML=got?mdRender(raw):'（无回复）';
@@ -1463,7 +1371,7 @@
         if(inp){ctxTotals.cur=inp;ctxTotals.hit=turnCacheHit(u);}
         ctxTotals.tok+=tok;ctxTotals.cost+=Number(runMeta.total_cost_usd||0);saveCtx();
         rec.usage=u;rec.cost=runMeta.total_cost_usd;rec.model=runMeta.model;
-        rec.duration_ms=runMeta.duration_ms;rec.ttfb=ttfbMs;
+        rec.duration_ms=runMeta.duration_ms;rec.ttfb=ttfbMs;rec.toolCount=bubble._runStats.started;
         attachMeta(bubble,rec);
       }
       msgs.push(rec);
@@ -1494,24 +1402,9 @@
     bubble.appendChild(card);scroll();
   }
 
-  function makePlanSteps(){
-    var el=document.createElement('div');el.className='plan-steps';
-    el.innerHTML='<span data-s="1" class="done">规划 ✓</span><em>→</em><span data-s="2">待执行</span><em>→</em><span data-s="3">构建</span>';
-    return el;
-  }
-  function planStepsState(el,phase){
-    if(!el)return;
-    var s1=el.querySelector('[data-s="1"]'),s2=el.querySelector('[data-s="2"]'),s3=el.querySelector('[data-s="3"]');
-    s1.className='done';s1.textContent='规划 ✓';
-    if(phase==='approved'){s2.className='active';s2.textContent='待执行';s3.className='';s3.textContent='构建';}
-    else if(phase==='building'){s2.className='done';s2.textContent='执行中 ✓';s3.className='active';s3.textContent='构建中';}
-    else if(phase==='done'){s2.className='done';s2.textContent='执行中 ✓';s3.className='done';s3.textContent='构建完成 ✓';}
-    else if(phase==='failed'){s2.className='done';s2.textContent='执行中 ✓';s3.className='failed';s3.textContent='构建失败';}
-  }
   function renderPlanCard(bubble,d,reqId){
     var card=document.createElement('div');card.className='perm-card plan-card';
     var head=document.createElement('div');head.className='perm-head';head.textContent='📋 计划待确认（Plan 模式）';
-    var steps=makePlanSteps();
     var pre=document.createElement('pre');pre.textContent=String(d.plan||'').slice(0,6000);
     var acts=document.createElement('div');acts.className='perm-acts';
     var allow=document.createElement('button');allow.type='button';allow.className='btn btn-primary';allow.textContent='批准计划';
@@ -1524,9 +1417,9 @@
       acts.innerHTML='';
       if(ok){
         head.textContent='✅ 计划已批准';head.style.color='var(--state-ok)';
-        planStepsState(steps,'approved');
+        activePlanHead=head;
         var go=document.createElement('button');go.type='button';go.className='btn btn-primary';go.textContent='▶ 开始执行（Build）';
-        go.onclick=function(){executePlan(steps);};
+        go.onclick=function(){executePlan();};
         acts.appendChild(go);
       }else{
         head.textContent='已拒绝计划，可补充要求后重新规划';head.style.color='var(--state-error)';
@@ -1535,16 +1428,14 @@
     }
     allow.onclick=function(){decide(true);};deny.onclick=function(){decide(false);};
     acts.appendChild(allow);acts.appendChild(deny);
-    card.appendChild(head);card.appendChild(steps);card.appendChild(pre);card.appendChild(acts);
+    card.appendChild(head);card.appendChild(pre);card.appendChild(acts);
     bubble.appendChild(card);scroll();
   }
-  function executePlan(steps){
+  function executePlan(){
     if(busy)return;
     chatMode='build';
     try{localStorage.setItem(MODE_KEY,chatMode);}catch(e){}
     applyModeLabel();
-    activePlanSteps=steps||null;
-    planStepsState(activePlanSteps,'building');
     abortCtrl=new AbortController();
     sendPrompt('已批准上述计划，请按计划开始执行。',false,[],null);
   }
