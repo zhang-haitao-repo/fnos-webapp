@@ -2282,12 +2282,12 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
     if(typeof TermCtor!=='function'||typeof FitCtor!=='function')throw new Error('终端组件加载失败');
     var term=new TermCtor({
       allowTransparency:false,fontFamily:'ui-monospace,"SF Mono","JetBrains Mono",Consolas,"Liberation Mono",monospace',
-      fontSize:13,lineHeight:1.45,cursorBlink:true,cursorStyle:'bar',scrollback:2000,
-      theme:{background:'#0B0E11',foreground:'#E7ECEA',cursor:'#7FD8A4',cursorAccent:'#0B0E11',
-        selectionBackground:'rgba(127,216,164,.28)',black:'#0B0E11',red:'#f87171',green:'#7FD8A4',
-        yellow:'#facc15',blue:'#60a5fa',magenta:'#e879f9',cyan:'#22d3ee',white:'#E7ECEA',
-        brightBlack:'#5c6370',brightRed:'#fca5a5',brightGreen:'#9ce6bc',brightYellow:'#fde68a',
-        brightBlue:'#93c5fd',brightMagenta:'#f0abfc',brightCyan:'#67e8f9',brightWhite:'#f8fafc'}
+      fontSize:13,lineHeight:1.4,cursorBlink:true,cursorStyle:'bar',scrollback:1200,
+      theme:{background:'#0a0c0f',foreground:'#e8ebef',cursor:'#7fd3a6',cursorAccent:'#0a0c0f',
+        selectionBackground:'rgba(127,211,166,.22)',black:'#0a0c0f',red:'#e58484',green:'#7fd3a6',
+        yellow:'#e5b567',blue:'#8ab8f0',magenta:'#b6a4e8',cyan:'#7dd3fc',white:'#e8ebef',
+        brightBlack:'#7c8693',brightRed:'#f0a8a8',brightGreen:'#9ce6bc',brightYellow:'#f5d494',
+        brightBlue:'#aecdf7',brightMagenta:'#d2c4f5',brightCyan:'#a5e2fa',brightWhite:'#f5f7fa'}
     });
     term.open(host);
     var fit=new FitCtor();term.loadAddon(fit);
@@ -2355,27 +2355,28 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
     terms[sid]=t;termOrder.push(sid);renderTermTabs();
     if(activate)termActivate(sid);else updateTermStatus();
   }
-  // 单条 SSE 流替代 8s 长轮询：空闲时 0 请求，多字节 UTF-8 由服务端增量解码
+  // 单条 SSE 流替代长轮询：输出按帧合并写入 xterm，断线快速重连
   function termPoll(t){
     if(!t||activeSid!==t.sid||!t.connected||t.polling)return;
-    t.polling=true;
+    t.polling=true;t.retry=300;
     t.streamCtrl=new AbortController();
     fetch('/api/ai/shell/stream?sid='+encodeURIComponent(t.sid)+'&since='+t.offset,{signal:t.streamCtrl.signal})
       .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.body.getReader();})
       .then(function(reader){
-        var dec=new TextDecoder(),buf='';
+        var dec=new TextDecoder(),buf='',pending='',raf=0;
+        function flush(){raf=0;if(pending){var chunk=pending;pending='';t.term.write(chunk);}}
         function pump(){return reader.read().then(function(r){
-          if(r.done)return;
+          if(r.done){flush();return;}
           buf+=dec.decode(r.value,{stream:true});
           var idx;
           while((idx=buf.indexOf('\n\n'))>=0){
             var ev=buf.slice(0,idx);buf=buf.slice(idx+2);
             if(ev.indexOf('data: ')!==0)continue;
             var d;try{d=JSON.parse(ev.slice(6));}catch(e){continue;}
-            if(activeSid!==t.sid)return;
-            if(d.type==='output'&&d.data)t.term.write(d.data);
+            if(activeSid!==t.sid){flush();return;}
+            if(d.type==='output'&&d.data){pending+=d.data;if(!raf)raf=requestAnimationFrame(flush);}
             if(typeof d.offset==='number')t.offset=d.offset;
-            if(d.ended){t.connected=false;t.ended=true;updateTermStatus();return;}
+            if(d.ended){flush();t.connected=false;t.ended=true;updateTermStatus();return;}
           }
           return pump();
         });}
@@ -2386,7 +2387,8 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
       }).then(function(){
         t.polling=false;t.streamCtrl=null;
         if(t.connected&&!t.ended&&activeSid===t.sid){
-          setTimeout(function(){if(t.connected&&!t.ended&&activeSid===t.sid&&!t.polling)termPoll(t);},2000);
+          var wait=t.retry||300;t.retry=Math.min(2000,wait*2);
+          setTimeout(function(){if(t.connected&&!t.ended&&activeSid===t.sid&&!t.polling)termPoll(t);},wait);
         }
       });
   }
@@ -2398,17 +2400,25 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
         }).catch(function(){updateTermStatus();});
       return;
     }
-    fetch('/api/ai/shell/input',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:t.sid,input:text})})
-      .then(function(r){return r.json();}).then(function(d){if(!d.ok){t.connected=false;updateTermStatus();}})
-      .catch(function(){t.connected=false;updateTermStatus();});
+    t.inBuf=(t.inBuf||'')+text;
+    if(t.inTimer)return;
+    t.inTimer=setTimeout(function(){
+      t.inTimer=null;var data=t.inBuf;t.inBuf='';if(!data)return;
+      fetch('/api/ai/shell/input',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:t.sid,input:data})})
+        .then(function(r){return r.json();}).then(function(d){if(!d.ok){t.connected=false;updateTermStatus();}})
+        .catch(function(){t.connected=false;updateTermStatus();});
+    },12);
   }
   function termResize(t){
-    if(!t||!t.fit)return;
-    try{t.fit.fit();}catch(e){}
-    var rows=t.term.rows,cols=t.term.cols;
-    if(t.lastRows===rows&&t.lastCols===cols)return;
-    t.lastRows=rows;t.lastCols=cols;
-    fetch('/api/ai/shell/resize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:t.sid,rows:rows,cols:cols})}).catch(function(){});
+    if(!t||!t.fit||t.resizeRaf)return;
+    t.resizeRaf=requestAnimationFrame(function(){
+      t.resizeRaf=0;
+      try{t.fit.fit();}catch(e){}
+      var rows=t.term.rows,cols=t.term.cols;
+      if(t.lastRows===rows&&t.lastCols===cols)return;
+      t.lastRows=rows;t.lastCols=cols;
+      fetch('/api/ai/shell/resize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:t.sid,rows:rows,cols:cols})}).catch(function(){});
+    });
   }
   window.newTerm=function(){
     if(!termAllowed)return;
@@ -2470,7 +2480,11 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
       tabs[i].tabIndex=on?0:-1;
     }
     sideBody.classList.toggle('mobile-shell',view==='shell');
-    if(view==='shell'&&activeSid){var t=terms[activeSid];if(t&&t.connected&&!t.polling)termPoll(t);}
+    if(activeSid&&terms[activeSid]){
+      var t=terms[activeSid];
+      if(view==='shell'){if(t.connected&&!t.polling)termPoll(t);}
+      else if(t.streamCtrl){t.streamCtrl.abort();}
+    }
   };
 
   // ---------- 初始化 ----------
