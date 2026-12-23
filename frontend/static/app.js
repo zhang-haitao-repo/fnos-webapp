@@ -14,8 +14,10 @@
   });
 
   var mask=document.getElementById("modal"),tabL=document.getElementById("tab-login"),tabR=document.getElementById("tab-reg");
-  var lastFocus=null;
+  var lastFocus=null,authBusy=false,me=null;
   window.openAuth=function(mode){
+    // 已登录时直接刷新，避免重复打开登录框造成「点了没反应」
+    if(me&&me.user){location.reload();return;}
     lastFocus=document.activeElement;
     mask.classList.add("open");
     (mode==="reg"?tabR:tabL).click();
@@ -59,26 +61,44 @@
   function clearMsg(){var m=document.getElementById("auth-msg");m.className="msg";m.textContent="";}
   function showMsg(text,ok){var m=document.getElementById("auth-msg");m.className="msg "+(ok?"ok":"err");m.textContent=text;}
   function q(name){return document.getElementsByName(name)[0].value.trim();}
-  function post(url,data){
+  function post(url,data,timeout){
     var fd=new URLSearchParams();
     for(var k in data)fd.append(k,data[k]);
-    return fetch(url,{method:"POST",body:fd}).then(function(r){return r.json();});
+    var ctrl=new AbortController(),timer=setTimeout(function(){ctrl.abort();},timeout||8000);
+    return fetch(url,{method:"POST",body:fd,signal:ctrl.signal}).then(function(r){return r.json();})
+      .finally(function(){clearTimeout(timer);});
+  }
+  function authDone(ok,err){
+    authBusy=false;
+    var btn=document.getElementById("auth-submit");
+    btn.disabled=false;btn.textContent=cur==="login"?"登录":"注册";
+    if(ok){
+      showMsg("操作成功，正在进入…",true);
+      setTimeout(function(){location.reload();},120);
+    }else{
+      showMsg(err==="TIMEOUT"?"请求超时，请检查网络后重试":(err||"操作失败，请重试"),false);
+    }
   }
 
   window.authSubmit=function(){
+    if(authBusy)return;
     var email=q("email"),pw=q("password"),code=q("code");
     if(!email){showMsg("请输入邮箱",false);return;}
+    authBusy=true;
+    var btn=document.getElementById("auth-submit");
+    btn.disabled=true;btn.textContent=cur==="login"?"登录中…":"提交中…";
+    clearMsg();
     if(cur==="login"){
-      if(!pw){showMsg("请输入密码",false);return;}
+      if(!pw){authDone(false,"请输入密码");return;}
       post("/api/login",{email:email,password:pw}).then(function(r){
-        if(r.ok){location.reload();}else{showMsg(r.error||"登录失败",false);}
-      }).catch(function(){showMsg("网络错误",false);});
+        authDone(!!r.ok,r.ok?null:r.error);
+      }).catch(function(e){authDone(false,e&&e.name==="AbortError"?"TIMEOUT":"网络错误");});
     }else{
-      if(!code){showMsg("请先填写验证码",false);return;}
-      if(pw.length<8){showMsg("密码至少 8 位",false);return;}
+      if(!code){authDone(false,"请先填写验证码");return;}
+      if(pw.length<8){authDone(false,"密码至少 8 位");return;}
       post("/api/register",{email:email,code:code,password:pw}).then(function(r){
-        if(r.ok){location.reload();}else{showMsg(r.error||"注册失败",false);}
-      }).catch(function(){showMsg("网络错误",false);});
+        authDone(!!r.ok,r.ok?null:r.error);
+      }).catch(function(e){authDone(false,e&&e.name==="AbortError"?"TIMEOUT":"网络错误");});
     }
   };
 
@@ -89,15 +109,17 @@
     post("/api/send-code",{email:email}).then(function(r){
       if(r.ok){showMsg("验证码已发送到 "+email,true);}
       else{showMsg(r.error==="SMTP_NOT_CONFIGURED"?"管理员尚未配置邮件服务":(r.error||"发送失败"),false);}
-    }).catch(function(){showMsg("网络错误",false);});
+    }).catch(function(e){showMsg(e&&e.name==="AbortError"?"请求超时，请重试":"网络错误",false);});
   };
 
   window.doLogout=function(){
     post("/api/logout",{}).then(function(){location.reload();});
   };
 
-  fetch("/api/me").then(function(r){return r.json();}).then(function(d){
-    var a=document.getElementById("nav-auth"),v=document.getElementById("vip");
+  function loadMe(retry){
+    return fetch("/api/me").then(function(r){return r.json();}).then(function(d){
+      me=d;
+      var a=document.getElementById("nav-auth"),v=document.getElementById("vip");
     if(d.user){
       var adminLink=d.is_admin?'<a href="/chat" class="btn">AI 聊天</a><a href="/admin" class="btn">管理</a>':'';
       a.innerHTML='<div class="user-chip"><span class="avatar">'+d.user[0].toUpperCase()+'</span>'+d.user+'</div>'+adminLink+'<button class="btn" onclick="doLogout()">退出</button>';
@@ -106,5 +128,7 @@
     }else{
       a.innerHTML='<button class="btn" onclick="openAuth(\'login\')">登录</button><button class="btn btn-primary" onclick="openAuth(\'reg\')">注册</button>';
     }
-  }).catch(function(){});
+    }).catch(function(){if(retry)setTimeout(function(){loadMe(false);},1000);});
+  }
+  loadMe(true);
 })();
