@@ -41,7 +41,7 @@ AVAILABLE_MODELS = {
 # 默认与 CLI 远端一致（contextWindow 1M、autoCompactWindow 200k），
 # 支持从隔离环境 settings.json 读取覆盖，供前端按模型显示真实占用比例。
 DEFAULT_CTX_WINDOW = 1000000
-DEFAULT_AUTO_COMPACT_WINDOW = 200000
+AUTO_COMPACT_PCT = 0.8          # 与 ai_worker.py 的 CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE 一致
 CLI_SETTINGS = "/home/zht/webapp/data/codebuddy-home/.codebuddy/settings.json"
 
 
@@ -82,7 +82,9 @@ def load_model_context_windows():
 
 
 def load_auto_compact_window():
-    return _parse_window(load_cli_settings().get("autoCompactWindow")) or DEFAULT_AUTO_COMPACT_WINDOW
+    cfg = load_cli_settings()
+    base = _parse_window(cfg.get("autoCompactWindow")) or DEFAULT_CTX_WINDOW
+    return int(round(min(base, DEFAULT_CTX_WINDOW) * AUTO_COMPACT_PCT))
 
 
 AI_PY = "/home/zht/webapp/data/codebuddy-venv/bin/python"
@@ -889,6 +891,7 @@ class H(BaseHTTPRequestHandler):
                               "context_windows": load_model_context_windows(),
                               "default_context_window": DEFAULT_CTX_WINDOW,
                               "auto_compact_window": load_auto_compact_window(),
+                              "auto_compact_pct": AUTO_COMPACT_PCT,
                               "busy": AI_SEMAPHORE._value == 0,
                               "queue_timeout": AI_QUEUE_TIMEOUT})
         if u.path == "/api/ai/chats":
