@@ -37,6 +37,42 @@ AVAILABLE_MODELS = {
     "minimax-m4", "minimax-m4-highspeed", "minimax-m3.1-flash",
     "step-5", "mimo-v2.6-pro", "space-bunny",
 }
+# 上下文窗口预算：默认与 CLI 自动压缩窗口一致；支持从隔离环境 settings.json 的
+# contextWindow / modelContextWindows 读取覆盖，供前端按模型显示真实占用比例。
+DEFAULT_CTX_WINDOW = 200000
+CLI_SETTINGS = "/home/zht/webapp/data/codebuddy-home/.codebuddy/settings.json"
+
+
+def load_model_context_windows():
+    windows = {m: DEFAULT_CTX_WINDOW for m in AVAILABLE_MODELS}
+    try:
+        with open(CLI_SETTINGS, encoding="utf-8") as f:
+            cfg = json.load(f)
+        def parse_window(v):
+            if isinstance(v, (int, float)) and v >= 32000:
+                return int(v)
+            if isinstance(v, str):
+                m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([kKmM]?)", v.strip())
+                if m:
+                    n = float(m.group(1)) * (1024 if m.group(2).lower() == "k" else
+                                             1024 * 1024 if m.group(2).lower() == "m" else 1)
+                    if n >= 32000:
+                        return int(n)
+            return None
+        base = parse_window(cfg.get("contextWindow"))
+        if base:
+            windows = {m: base for m in AVAILABLE_MODELS}
+        per = cfg.get("modelContextWindows")
+        if isinstance(per, dict):
+            for model, val in per.items():
+                w = parse_window(val)
+                if w and model in windows:
+                    windows[model] = w
+    except (OSError, ValueError, AttributeError):
+        pass
+    return windows
+
+
 AI_PY = "/home/zht/webapp/data/codebuddy-venv/bin/python"
 AI_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ai_worker.py")
 AI_SEMAPHORE = threading.Semaphore(1)
@@ -838,6 +874,8 @@ class H(BaseHTTPRequestHandler):
                 return self.json({"error": "Forbidden"}, 403)
             return self.json({"ok": True, "model": AI_MODEL, "fallback": "hy4flash",
                               "models": sorted(AVAILABLE_MODELS),
+                              "context_windows": load_model_context_windows(),
+                              "default_context_window": DEFAULT_CTX_WINDOW,
                               "busy": AI_SEMAPHORE._value == 0,
                               "queue_timeout": AI_QUEUE_TIMEOUT})
         if u.path == "/api/ai/chats":
