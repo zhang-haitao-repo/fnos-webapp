@@ -745,9 +745,10 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
         <button class="btn btn-primary" id="send" onclick="sendChat()"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-arrow-right"/></svg><span>发送</span></button>
       </div>
       <div class="ctx-bar" id="ctx-bar">
-        <span id="ctx-tok">0</span>
-        <span id="ctx-cost">$0</span>
-        <span id="ctx-pct" title="按当前模型窗口估算当前上下文占用"></span>
+        <span id="ctx-tok" title="本会话累计 token 消耗（输入 + 输出 + 缓存写入），用于费用与预算参考">累计 0 tok</span>
+        <span id="ctx-cost" title="本会话累计费用（美元）">费用 $0</span>
+        <span id="ctx-pct" title="当前上下文占用 ÷ 模型窗口">上下文 —</span>
+        <span id="ctx-cache" title="最近一轮缓存命中率：命中 token ÷ 输入 token，越高越省">缓存 —</span>
       </div>
       <button class="jump-bottom" id="jump-bottom" onclick="jumpToBottom()"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-arrow-down"/></svg><span>最新</span></button>
       <div class="drop-hint" id="drop-hint">松开即可添加附件</div>
@@ -1254,7 +1255,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
 
   // ---------- 对话历史（localStorage 缓存 + 服务端持久化） ----------
   // 历史 key 用后端 ai_chats 的 sid（等于 SDK 真实 UUID）；无 sid 的临时会话用 'draft'。
-  var msgs=[],abortCtrl=null,activeBubble=null,curSid='draft',sessions=[],ctxTotals={tok:0,cost:0,cur:0,hit:0};
+  var msgs=[],abortCtrl=null,activeBubble=null,curSid='draft',sessions=[],ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0};
   var permMode='bypass',branchInfo=null,syncTimer=null,streamNode=null,streamRAF=0,pendingSwitch=null,activePlanHead=null;
   function histKey(sid){return 'chat_history_v2_'+(sid||'draft');}
   function ctxKey(sid){return 'chat_ctx_v2_'+(sid||'draft');}
@@ -1264,12 +1265,12 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
     try{c=JSON.parse(localStorage.getItem(ctxKey(sid))||'null');}catch(e){}
     if(!c)for(var i=0;i<sessions.length;i++)if(sessions[i].sid===sid){c={tok:sessions[i].tokens,cost:sessions[i].cost};break;}
     var tot={tok:Number(c&&c.tok)||0,cost:Number(c&&c.cost)||0,
-             cur:Number(c&&c.cur)||0,hit:Number(c&&c.hit)||0};
+             cur:Number(c&&c.cur)||0,hit:Number(c&&c.hit)||0,cached:Number(c&&c.cached)||0};
     // 旧版缓存没有 cur：从最近一条带 usage 的消息估算当前上下文占用
     if(!tot.cur){
       var saved=loadMsgs(sid);
       for(var j=saved.length-1;j>=0;j--){var u=saved[j]&&saved[j].usage;if(u){
-        tot.cur=turnInputTokens(u);tot.hit=turnCacheHit(u);break;
+        tot.cur=turnInputTokens(u);tot.hit=turnCacheHit(u);tot.cached=(u&&u.cache_read_input_tokens)||0;break;
       }}
     }
     return tot;
@@ -1312,18 +1313,22 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
   function stamp(ts){return new Date(ts||Date.now()).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});}
 
   function updateCtxBar(){
-    document.getElementById('ctx-tok').textContent=ctxTotals.tok.toLocaleString()+' tok';
-    document.getElementById('ctx-cost').textContent='$'+Number(ctxTotals.cost||0).toFixed(3);
+    document.getElementById('ctx-tok').textContent='累计 '+ctxTotals.tok.toLocaleString()+' tok';
+    document.getElementById('ctx-cost').textContent='费用 $'+Number(ctxTotals.cost||0).toFixed(3);
     var win=ctxWindowFor(selectedModel),cur=ctxTotals.cur||0;
     var pct=Math.min(100,Math.round(cur/win*100));
     var warn=ctxTotals.cost>=CTX_COST_WARN||cur>=ctxWarnAt(selectedModel);
     var cls=pct>=90?' full':(pct>=75?' hot':(warn?' hot':''));
     var meter=document.getElementById('ctx-pct');
     meter.innerHTML='上下文 <span class="ctx-meter'+cls+'"><i style="width:'+pct+'%"></i></span> '+pct+'%';
-    meter.title='当前上下文 ≈ '+cur.toLocaleString()+' / '+win.toLocaleString()+' tokens'+
-      (cur?' · 缓存命中 '+Math.round((ctxTotals.hit||0)*100)+'%':'')+
-      (warn?' · 已接近预算':'')+
+    meter.title='当前上下文占用 ≈ '+cur.toLocaleString()+' / '+win.toLocaleString()+' tokens'+
+      (warn?' · 已接近预算（75% 窗口或 $0.5）':'')+
       '（'+selectedModel+'，'+(CTX_WINDOWS[selectedModel]?'模型窗口':'CLI 默认估算窗口')+'）';
+    var cache=document.getElementById('ctx-cache');
+    var hit=Math.round((ctxTotals.hit||0)*100);
+    cache.textContent=cur?('缓存 '+hit+'%'):'缓存 —';
+    cache.title=cur?('最近一轮缓存命中率 '+hit+'%：命中 '+(ctxTotals.cached||0).toLocaleString()+
+      ' / 输入 '+cur.toLocaleString()+' tokens，越高越省'):'首轮响应后显示缓存命中率';
   }
   // 工作模式：Build（直接执行，默认）/ Plan（只读调研并输出计划，确认后另起 Build 轮执行）
   var MODE_KEY='chat_mode_v1',chatMode='build';
@@ -1493,7 +1498,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
   window.newSession=function(){
     if(busy)return;
     fetch('/api/ai/chats/new',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(){
-      curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0};try{localStorage.removeItem(histKey('draft'));localStorage.removeItem(ctxKey('draft'));}catch(e){}
+      curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0};try{localStorage.removeItem(histKey('draft'));localStorage.removeItem(ctxKey('draft'));}catch(e){}
       updateCtxBar();branchInfo=null;
       log.innerHTML='';clearPreviews();
       followBottom=true;showEmptyHint();scroll(true);
@@ -1713,7 +1718,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
       if(runMeta){
         var u=runMeta.usage||{},inp=turnInputTokens(u),tok=inp+(u.output_tokens||0);
         // 当前上下文占用取最近一轮的输入（含缓存命中），避免跨轮重复累加历史 token
-        if(inp){ctxTotals.cur=inp;ctxTotals.hit=turnCacheHit(u);}
+        if(inp){ctxTotals.cur=inp;ctxTotals.hit=turnCacheHit(u);ctxTotals.cached=(u.cache_read_input_tokens||0);}
         ctxTotals.tok+=tok;ctxTotals.cost+=Number(runMeta.total_cost_usd||0);saveCtx();
         rec.usage=u;rec.cost=runMeta.total_cost_usd;rec.model=runMeta.model;
         rec.duration_ms=runMeta.duration_ms;rec.ttfb=ttfbMs;rec.toolCount=bubble._runStats.started;
@@ -2021,7 +2026,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
       .then(function(){
         try{localStorage.removeItem(histKey(s.sid));localStorage.removeItem(ctxKey(s.sid));}catch(e){}
         sessions=sessions.filter(function(x){return x.sid!==s.sid;});
-        if(s.sid===curSid){curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0};log.innerHTML='';showEmptyHint();updateCtxBar();}
+        if(s.sid===curSid){curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0};log.innerHTML='';showEmptyHint();updateCtxBar();}
         renderSessions();
       }).catch(function(e){showToast('删除会话失败：'+e.message,true);});
   }
