@@ -722,6 +722,16 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
   body.chat-page .term-keys{padding:4px;gap:4px}
   body.chat-page .term-keys button{min-height:36px;min-width:36px;flex:1}
 }
+
+/* 手机端终端全屏：覆盖视口并保留退出入口 */
+@media(max-width:900px){
+  body.chat-page .side-panel.term-full{position:fixed;inset:0;z-index:90;width:100%;height:100dvh;
+    border:0;border-radius:0;background:var(--bg)}
+  body.chat-page .side-panel.term-full .side-tabs{display:none}
+  body.chat-page .side-panel.term-full .pane-head{min-height:44px;padding:6px 10px}
+  body.chat-page .side-panel.term-full .term-wrap{margin:8px}
+  body.chat-page #term-full-btn{min-height:36px}
+}
 </style>
 </head>
 <body class="chat-page">
@@ -808,7 +818,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
             <span class="pane-title">终端</span>
             <span class="spacer"></span>
             <button class="btn mini" onclick="newTerm()" title="新建会话" aria-label="新建会话"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-plus"/></svg></button>
-            <button class="btn mini" onclick="termToggleFull()" title="全屏">全屏</button>
+            <button class="btn mini" id="term-full-btn" onclick="termToggleFull()" title="全屏">全屏</button>
           </div>
           <div class="side-hint" id="shell-denied" style="display:none;padding:12px">交互式终端仅主管理员可用。</div>
           <div id="shell-box" style="display:flex;flex-direction:column;flex:1;min-height:0">
@@ -2480,7 +2490,9 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
     else renderTermTabs();
   }
   window.termToggleFull=function(){
-    sidePanel.classList.toggle('term-full');
+    var on=sidePanel.classList.toggle('term-full');
+    var b=document.getElementById('term-full-btn');
+    if(b){b.textContent=on?'退出全屏':'全屏';b.title=on?'退出全屏':'全屏';}
     if(activeSid)termResize(terms[activeSid]);
   };
   // 终端选中即复制（xterm 自己管理选区）
@@ -2514,6 +2526,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
       tabs[i].tabIndex=on?0:-1;
     }
     sideBody.classList.toggle('mobile-shell',view==='shell');
+    if(view==='files'&&sidePanel.classList.contains('term-full'))termToggleFull();
     if(activeSid&&terms[activeSid]){
       var t=terms[activeSid];
       if(view==='shell'){if(t.connected&&!t.polling)termPoll(t);}
