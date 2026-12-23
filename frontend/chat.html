@@ -829,9 +829,9 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
   var fileInput=document.getElementById('file'),previews=document.getElementById('previews'),pendingImages=[];
   var attachMenu=document.getElementById('attach-menu'),dropHint=document.getElementById('drop-hint');
   var sidePanel=document.getElementById('side-panel'),sideBody=document.getElementById('side-body');
-  var MAX_ATTACH=6,CTX_WINDOW=200000,CTX_WINDOWS={},CTX_COST_WARN=0.5;
+  var MAX_ATTACH=6,CTX_WINDOW=1000000,AUTO_COMPACT=200000,CTX_WINDOWS={},CTX_COST_WARN=0.5;
   function ctxWindowFor(model){return CTX_WINDOWS[model]||CTX_WINDOW;}
-  function ctxWarnAt(model){return Math.round(ctxWindowFor(model)*0.75);}
+  function ctxWarnAt(model){return Math.min(AUTO_COMPACT,Math.round(ctxWindowFor(model)*0.75));}
 
   // ---------- 模型选择（主动选择 + 失败回退提示） ----------
   var MODEL_KEY='chat_model_v1',selectedModel='hy4flash-free',modelFallback=false,availableModels=[];
@@ -1255,7 +1255,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
 
   // ---------- 对话历史（localStorage 缓存 + 服务端持久化） ----------
   // 历史 key 用后端 ai_chats 的 sid（等于 SDK 真实 UUID）；无 sid 的临时会话用 'draft'。
-  var msgs=[],abortCtrl=null,activeBubble=null,curSid='draft',sessions=[],ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0};
+  var msgs=[],abortCtrl=null,activeBubble=null,curSid='draft',sessions=[],ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0};
   var permMode='bypass',branchInfo=null,syncTimer=null,streamNode=null,streamRAF=0,pendingSwitch=null,activePlanHead=null;
   function histKey(sid){return 'chat_history_v2_'+(sid||'draft');}
   function ctxKey(sid){return 'chat_ctx_v2_'+(sid||'draft');}
@@ -1265,15 +1265,29 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
     try{c=JSON.parse(localStorage.getItem(ctxKey(sid))||'null');}catch(e){}
     if(!c)for(var i=0;i<sessions.length;i++)if(sessions[i].sid===sid){c={tok:sessions[i].tokens,cost:sessions[i].cost};break;}
     var tot={tok:Number(c&&c.tok)||0,cost:Number(c&&c.cost)||0,
-             cur:Number(c&&c.cur)||0,hit:Number(c&&c.hit)||0,cached:Number(c&&c.cached)||0};
-    // 旧版缓存没有 cur：从最近一条带 usage 的消息估算当前上下文占用
-    if(!tot.cur){
+             cur:Number(c&&c.cur)||0,hit:Number(c&&c.hit)||0,cached:Number(c&&c.cached)||0,
+             lastUsage:c&&c.lastUsage||null,lastCost:Number(c&&c.lastCost)||0};
+    // 旧版缓存没有 lastUsage：用最近一条 usage 作为差值基准
+    if(!tot.lastUsage){
       var saved=loadMsgs(sid);
       for(var j=saved.length-1;j>=0;j--){var u=saved[j]&&saved[j].usage;if(u){
-        tot.cur=turnInputTokens(u);tot.hit=turnCacheHit(u);tot.cached=(u&&u.cache_read_input_tokens)||0;break;
+        tot.lastUsage=usageSnap(u);tot.cur=turnInputTokens(u);tot.hit=turnCacheHit(u);
+        tot.cached=(u&&u.cache_read_input_tokens)||0;break;
       }}
     }
     return tot;
+  }
+  function usageSnap(u){
+    u=u||{};
+    return {input_tokens:Number(u.input_tokens)||0,output_tokens:Number(u.output_tokens)||0,
+            cache_read_input_tokens:Number(u.cache_read_input_tokens)||0,
+            cache_creation_input_tokens:Number(u.cache_creation_input_tokens)||0};
+  }
+  // SDK 的 ResultMessage.usage 是会话累计值，需按相邻两轮求差才是本轮真实消耗
+  function usageDelta(u,prev){
+    var a=usageSnap(u),b=usageSnap(prev),d={};
+    for(var k in a)d[k]=a[k]>=b[k]?a[k]-b[k]:a[k];
+    return d;
   }
   function turnInputTokens(u){
     u=u||{};
@@ -1317,12 +1331,15 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
     document.getElementById('ctx-cost').textContent='费用 $'+Number(ctxTotals.cost||0).toFixed(3);
     var win=ctxWindowFor(selectedModel),cur=ctxTotals.cur||0;
     var pct=Math.min(100,Math.round(cur/win*100));
-    var warn=ctxTotals.cost>=CTX_COST_WARN||cur>=ctxWarnAt(selectedModel);
-    var cls=pct>=90?' full':(pct>=75?' hot':(warn?' hot':''));
+    var compact=cur>=AUTO_COMPACT;
+    var warn=ctxTotals.cost>=CTX_COST_WARN||compact;
+    var cls=pct>=90?' full':((compact||pct>=75)?' hot':'');
     var meter=document.getElementById('ctx-pct');
-    meter.innerHTML='上下文 <span class="ctx-meter'+cls+'"><i style="width:'+pct+'%"></i></span> '+pct+'%';
+    meter.innerHTML='上下文 <span class="ctx-meter'+cls+'"><i style="width:'+pct+'%"></i></span> '+pct+'%'+
+      (compact?' · 自动压缩中':'');
     meter.title='当前上下文占用 ≈ '+cur.toLocaleString()+' / '+win.toLocaleString()+' tokens'+
-      (warn?' · 已接近预算（75% 窗口或 $0.5）':'')+
+      (compact?' · 已超过自动压缩阈值 '+AUTO_COMPACT.toLocaleString()+
+        '，CLI 会自动压缩旧对话，因此仍可继续使用（100% 是压缩阈值而非硬性上限）':'')+
       '（'+selectedModel+'，'+(CTX_WINDOWS[selectedModel]?'模型窗口':'CLI 默认估算窗口')+'）';
     var cache=document.getElementById('ctx-cache');
     var hit=Math.round((ctxTotals.hit||0)*100);
@@ -1498,7 +1515,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
   window.newSession=function(){
     if(busy)return;
     fetch('/api/ai/chats/new',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(){
-      curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0};try{localStorage.removeItem(histKey('draft'));localStorage.removeItem(ctxKey('draft'));}catch(e){}
+      curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0};try{localStorage.removeItem(histKey('draft'));localStorage.removeItem(ctxKey('draft'));}catch(e){}
       updateCtxBar();branchInfo=null;
       log.innerHTML='';clearPreviews();
       followBottom=true;showEmptyHint();scroll(true);
@@ -1716,11 +1733,19 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
       if(branchInfo&&!sawError)branchInfo=null;
       var rec={role:'assistant',text:raw,ts:Date.now()};
       if(runMeta){
-        var u=runMeta.usage||{},inp=turnInputTokens(u),tok=inp+(u.output_tokens||0);
-        // 当前上下文占用取最近一轮的输入（含缓存命中），避免跨轮重复累加历史 token
-        if(inp){ctxTotals.cur=inp;ctxTotals.hit=turnCacheHit(u);ctxTotals.cached=(u.cache_read_input_tokens||0);}
-        ctxTotals.tok+=tok;ctxTotals.cost+=Number(runMeta.total_cost_usd||0);saveCtx();
-        rec.usage=u;rec.cost=runMeta.total_cost_usd;rec.model=runMeta.model;
+        var u=runMeta.usage||{},d=usageDelta(u,ctxTotals.lastUsage);
+        var inp=d.input_tokens+d.cache_read_input_tokens+d.cache_creation_input_tokens;
+        var tok=inp+d.output_tokens;
+        if(inp||d.output_tokens){
+          ctxTotals.lastUsage=usageSnap(u);
+          ctxTotals.cur=inp;ctxTotals.hit=inp?d.cache_read_input_tokens/inp:0;
+          ctxTotals.cached=d.cache_read_input_tokens;
+          ctxTotals.tok+=tok;
+          var cost=Number(runMeta.total_cost_usd||0),pc=Number(ctxTotals.lastCost||0);
+          ctxTotals.cost+=cost>=pc?cost-pc:cost;ctxTotals.lastCost=cost;
+          saveCtx();
+        }
+        rec.usage=d;rec.cost=runMeta.total_cost_usd;rec.model=runMeta.model;
         rec.duration_ms=runMeta.duration_ms;rec.ttfb=ttfbMs;rec.toolCount=bubble._runStats.started;
         attachMeta(bubble,rec);
       }
@@ -2026,7 +2051,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
       .then(function(){
         try{localStorage.removeItem(histKey(s.sid));localStorage.removeItem(ctxKey(s.sid));}catch(e){}
         sessions=sessions.filter(function(x){return x.sid!==s.sid;});
-        if(s.sid===curSid){curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0};log.innerHTML='';showEmptyHint();updateCtxBar();}
+        if(s.sid===curSid){curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0};log.innerHTML='';showEmptyHint();updateCtxBar();}
         renderSessions();
       }).catch(function(e){showToast('删除会话失败：'+e.message,true);});
   }
@@ -2446,6 +2471,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
   fetch('/api/ai/status').then(function(r){return r.json();}).then(function(d){
     if(d&&d.context_windows)CTX_WINDOWS=d.context_windows;
     if(d&&d.default_context_window)CTX_WINDOW=d.default_context_window;
+    if(d&&d.auto_compact_window)AUTO_COMPACT=d.auto_compact_window;
     updateCtxBar();
     if(d&&d.models&&d.models.length){
       renderModelOptions(d.models);
