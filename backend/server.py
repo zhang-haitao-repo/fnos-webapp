@@ -928,7 +928,7 @@ class H(BaseHTTPRequestHandler):
             dec = codecs.getincrementaldecoder("utf-8")("replace")
             last_ping = time.time()
             while not getattr(self, "_sse_broken", False):
-                data, offset, ended = s.read(since, 2)
+                data, offset, ended = s.read(since, 1)
                 since = offset
                 if data:
                     if not self.sse({"type": "output", "data": dec.decode(data),
@@ -937,7 +937,8 @@ class H(BaseHTTPRequestHandler):
                 if ended:
                     self.sse({"type": "ended", "offset": offset})
                     break
-                if time.time() - last_ping > 5:
+                # 3s 心跳，避免 Tailscale Funnel 代理空闲断开导致重连空窗
+                if time.time() - last_ping > 3:
                     if not self.sse_ping():
                         break
                     last_ping = time.time()
