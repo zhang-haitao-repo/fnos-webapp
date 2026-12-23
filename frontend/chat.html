@@ -17,6 +17,8 @@
 .model-pill .caret{font-size:9px;opacity:.7;transition:transform .16s}
 .model-pill.open .caret{transform:rotate(180deg)}
 .model-pill.fallback{border-color:rgba(251,191,36,.5);color:#fbbf24;background:rgba(251,191,36,.08)}
+.mode-pill.plan{border-color:rgba(96,165,250,.55);color:#93c5fd;background:rgba(96,165,250,.1)}
+.mode-pill.plan:hover{border-color:#93c5fd;background:rgba(96,165,250,.18)}
 .model-menu{display:none;position:absolute;top:calc(100% + 8px);left:0;z-index:50;min-width:250px;max-height:min(70vh,560px);overflow-y:auto;padding:6px;background:var(--surface-2,#161c24);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.45)}
 .model-menu.on{display:block}
 .model-menu .mm-head{padding:6px 10px 8px;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line);margin-bottom:4px}
@@ -252,6 +254,7 @@
 .perm-card pre{margin:0 0 8px;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre-wrap;word-break:break-all;max-height:120px;overflow:auto}
 .perm-card .perm-acts{display:flex;gap:8px}
 .perm-card .btn{padding:6px 12px;font-size:12px}
+.plan-card pre{max-height:260px;white-space:pre-wrap;word-break:break-word}
 /* 编辑消息 */
 .msg-edit{width:100%;min-height:60px;padding:9px 11px;border:1px solid var(--accent);border-radius:8px;background:rgba(0,0,0,.25);color:var(--txt);font-family:inherit;font-size:14px;line-height:1.5;resize:vertical;outline:none}
 .msg-edit-actions{display:flex;gap:8px;margin-top:8px;justify-content:flex-end}
@@ -331,6 +334,7 @@
   <div class="chat-head">
     <div><div class="tag">Admin / AI Assistant</div><h1>AI 聊天</h1><div class="chat-sub" id="chat-sub">默认 hy4flash-free · 点击模型标签可切换</div></div>
     <div class="chat-actions" style="position:relative">
+      <button class="model-pill mode-pill" id="mode-toggle" onclick="toggleMode()" title="切换 Plan / Build 模式"><span id="mode-label">⚡ Build</span></button>
       <div style="position:relative">
         <button class="model-pill" id="model-pill" onclick="toggleModelMenu()" title="选择模型" aria-haspopup="true" aria-expanded="false"><span id="model-label">hy4flash-free</span><span class="caret">▾</span></button>
         <div class="model-menu" id="model-menu">
@@ -906,6 +910,28 @@
     var warn=ctxTotals.cost>=CTX_COST_WARN||ctxTotals.tok>=CTX_TOK_WARN;
     document.getElementById('ctx-warn').style.display=warn?'':'none';
   }
+  // 工作模式：Build（直接执行，默认）/ Plan（只读调研并输出计划，确认后另起 Build 轮执行）
+  var MODE_KEY='chat_mode_v1',chatMode='build';
+  function applyModeLabel(){
+    var b=document.getElementById('mode-toggle'),lab=document.getElementById('mode-label');
+    if(b)b.classList.toggle('plan',chatMode==='plan');
+    if(lab)lab.textContent=chatMode==='plan'?'🔍 Plan':'⚡ Build';
+    if(b)b.title=chatMode==='plan'
+      ?'Plan 模式：只读调研并给出计划，确认后再执行（点击切回 Build）'
+      :'Build 模式：可直接读写文件与执行命令（点击切换为 Plan）';
+  }
+  window.toggleMode=function(){
+    if(busy)return;
+    chatMode=chatMode==='plan'?'build':'plan';
+    try{localStorage.setItem(MODE_KEY,chatMode);}catch(e){}
+    applyModeLabel();
+    localMsg(chatMode==='plan'
+      ?'已切到 **Plan 模式**：只读调研并输出方案，不会修改文件；确认计划后再切 Build 执行。'
+      :'已切回 **Build 模式**：可直接读写文件与执行命令。');
+  };
+  try{var cm=localStorage.getItem(MODE_KEY);if(cm==='plan')chatMode='plan';}catch(e){}
+  applyModeLabel();
+
   // 权限模式：宽松（bypassPermissions，默认）/ 审批（写与执行类工具需确认）
   function applyPermLabel(){
     var b=document.getElementById('perm-toggle');
@@ -1077,12 +1103,12 @@
     if(text.charAt(0)==='/'){
       var cmd=text.split(/\s+/)[0].toLowerCase();
       if(cmd==='/help'){
-        localMsg('**可用命令**\n\n- `/help` 显示本帮助\n- `/clear` 清空当前对话\n- `/new` 新建对话（同 /clear）\n- `/status` 查看模型与会话状态\n\n普通消息直接发送即可。');
+        localMsg('**可用命令**\n\n- `/help` 显示本帮助\n- `/clear` 清空当前对话\n- `/new` 新建对话（同 /clear）\n- `/status` 查看模型、模式与会话状态\n\n顶部可切换 Plan / Build 与模型；普通消息直接发送即可。');
       }else if(cmd==='/clear'||cmd==='/new'){
         clearChat();
       }else if(cmd==='/status'){
         var lab=document.getElementById('model-label');
-        localMsg('**状态**\n\n- 选择模型：'+selectedModel+'\n- 当前显示：'+(lab?lab.textContent.trim():'未知')+'\n- 会话：'+(curSid||'draft')+'\n- 消息数：'+msgs.length+'\n- 当前运行中：'+(busy?'是':'否'));
+        localMsg('**状态**\n\n- 选择模型：'+selectedModel+'\n- 当前显示：'+(lab?lab.textContent.trim():'未知')+'\n- 模式：'+(chatMode==='plan'?'Plan（只读规划）':'Build（直接执行）')+'\n- 权限：'+(permMode==='approve'?'审批':'宽松')+'\n- 会话：'+(curSid||'draft')+'\n- 消息数：'+msgs.length+'\n- 当前运行中：'+(busy?'是':'否'));
       }else{
         localMsg('未知命令 `'+cmd+'`。输入 `/help` 查看可用命令。');
       }
@@ -1160,9 +1186,10 @@
       if(!streamRAF)streamRAF=requestAnimationFrame(paintStream);
     }
     // 每次新请求以用户选择的模型为准，清掉上一次的回退显示
-    modelFallback=false;applyModelLabel();
+    modelFallback=false;applyModelLabel();applyModeLabel();
     var reqId=Math.random().toString(16).slice(2,18);
-    var payload={prompt:text,imageIds:imageIds||[],model:selectedModel,permMode:permMode,reqId:reqId};
+    var payload={prompt:text,imageIds:imageIds||[],model:selectedModel,mode:chatMode,
+      permMode:permMode,reqId:reqId};
     if(branchOpts){
       payload.forceNew=!!branchOpts.forceNew;
       payload.forkSession=!!branchOpts.forkSession;
@@ -1199,6 +1226,7 @@
           else if(d.type==='tool'){addTool(bubble,'tool',d.name,{input:d.input});}
           else if(d.type==='toolresult'){addTool(bubble,'toolresult',d.name,{content:d.content,is_error:d.is_error});}
           else if(d.type==='permission'){renderPermCard(bubble,d,reqId);}
+          else if(d.type==='plan'){renderPlanCard(bubble,d,reqId);}
           else if(d.type==='fallback'){
             modelFallback=true;applyModelLabel();
             if(d.reset)resetTurn();
@@ -1281,6 +1309,43 @@
     acts.appendChild(allow);acts.appendChild(deny);
     card.appendChild(head);card.appendChild(pre);card.appendChild(acts);
     bubble.appendChild(card);scroll();
+  }
+
+  function renderPlanCard(bubble,d,reqId){
+    var card=document.createElement('div');card.className='perm-card plan-card';
+    var head=document.createElement('div');head.className='perm-head';head.textContent='📋 计划待确认（Plan 模式）';
+    var pre=document.createElement('pre');pre.textContent=String(d.plan||'').slice(0,6000);
+    var acts=document.createElement('div');acts.className='perm-acts';
+    var allow=document.createElement('button');allow.type='button';allow.className='btn btn-primary';allow.textContent='批准计划';
+    var deny=document.createElement('button');deny.type='button';deny.className='btn';deny.textContent='需要调整';
+    function decide(ok){
+      if(!d.reqId)return;
+      allow.disabled=true;deny.disabled=true;
+      fetch('/api/ai/permission',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({reqId:d.reqId,allow:ok})}).catch(function(){});
+      acts.innerHTML='';
+      if(ok){
+        head.textContent='✅ 计划已批准';head.style.color='var(--signal)';
+        var go=document.createElement('button');go.type='button';go.className='btn btn-primary';go.textContent='▶ 开始执行（Build）';
+        go.onclick=function(){executePlan();};
+        acts.appendChild(go);
+      }else{
+        head.textContent='已拒绝计划，可补充要求后重新规划';head.style.color='#f87171';
+      }
+      scroll();
+    }
+    allow.onclick=function(){decide(true);};deny.onclick=function(){decide(false);};
+    acts.appendChild(allow);acts.appendChild(deny);
+    card.appendChild(head);card.appendChild(pre);card.appendChild(acts);
+    bubble.appendChild(card);scroll();
+  }
+  function executePlan(){
+    if(busy)return;
+    chatMode='build';
+    try{localStorage.setItem(MODE_KEY,chatMode);}catch(e){}
+    applyModeLabel();
+    abortCtrl=new AbortController();
+    sendPrompt('已批准上述计划，请按计划开始执行。',false,[],null);
   }
 
   function regen(idx){

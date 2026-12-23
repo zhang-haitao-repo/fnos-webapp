@@ -66,15 +66,63 @@ def is_retryable(err_text):
     return any(h in text for h in RETRYABLE_HINTS)
 
 
-def make_approval(ctrl_dir, req_id):
-    """审批模式：只拦截写/执行类工具，通过控制目录与前端交换允许/拒绝决策。"""
+PLANS_DIR = "/home/zht/webapp/data/codebuddy-home/.codebuddy/plans"
+
+
+def read_plan(tool_input, plan_ref):
+    """ExitPlanMode 的 input 通常为空：CLI 把方案写到 $HOME/.codebuddy/plans/*.md。"""
+    if isinstance(tool_input, dict):
+        if tool_input.get("plan"):
+            return str(tool_input["plan"])
+        p = tool_input.get("planFilePath")
+        if p and os.path.isfile(str(p)):
+            try:
+                with open(str(p), encoding="utf-8", errors="replace") as f:
+                    return f.read()
+            except OSError:
+                pass
+    path = plan_ref.get("path")
+    if not path or not os.path.isfile(path):
+        # 兜底：取最近写入的计划文件（避免误读很久以前的旧计划）
+        try:
+            cands = [os.path.join(PLANS_DIR, n) for n in os.listdir(PLANS_DIR)
+                     if n.endswith(".md")]
+            cands = [p for p in cands if time.time() - os.path.getmtime(p) < 600]
+            if cands:
+                path = max(cands, key=os.path.getmtime)
+        except OSError:
+            path = None
+    if path and os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                return f.read()
+        except OSError:
+            pass
+    return json.dumps(tool_input or {}, ensure_ascii=False, default=str)
+
+
+def make_approval(ctrl_dir, req_id, plan_mode=False, plan_ref=None):
+    """审批 / Plan 模式：通过控制目录与前端交换允许/拒绝决策。
+
+    - 审批模式：放行只读工具，写/执行类工具弹审批卡片。
+    - Plan 模式：只允许只读调研；ExitPlanMode 把计划推给前端确认，
+      其余写/执行类工具直接拒绝，避免绕过只读约束。
+    """
     READ_HINTS = ("read", "grep", "glob", "ls", "webfetch", "todowrite", "list")
 
-    async def handler(tool_name, tool_input, opts):
-        low = (tool_name or "").lower()
-        if any(h in low for h in READ_HINTS):
-            return PermissionResultAllow()
-        req = {"reqId": req_id, "name": tool_name, "input": tool_input}
+    async def wait_decision():
+        decision_path = os.path.join(ctrl_dir, "decision.json")
+        deadline = time.time() + 90
+        while time.time() < deadline:
+            try:
+                with open(decision_path, encoding="utf-8") as f:
+                    d = json.load(f)
+                return bool(d.get("allow"))
+            except (FileNotFoundError, ValueError, OSError):
+                await asyncio.sleep(0.15)
+        return False
+
+    def write_request(req):
         decision_path = os.path.join(ctrl_dir, "decision.json")
         try:
             os.remove(decision_path)
@@ -83,22 +131,42 @@ def make_approval(ctrl_dir, req_id):
         try:
             with open(os.path.join(ctrl_dir, "request.json"), "w", encoding="utf-8") as f:
                 json.dump(req, f, ensure_ascii=False, default=str)
+            return True
         except OSError:
+            return False
+
+    plan_ref = plan_ref if plan_ref is not None else {}
+
+    async def handler(tool_name, tool_input, opts):
+        low = (tool_name or "").lower()
+        if low == "exitplanmode" and plan_mode:
+            plan = read_plan(tool_input, plan_ref)[:6000]
+            req = {"reqId": req_id, "kind": "plan", "name": tool_name, "plan": plan}
+            if not write_request(req):
+                return PermissionResultDeny(message="无法写入计划确认请求")
+            emit_line("PLAN:", {"reqId": req_id, "plan": req["plan"]})
+            # 拒绝会让 CLI 认为「继续修改计划」并反复重提，因此用拒绝消息明确终止本轮。
+            if await wait_decision():
+                return PermissionResultAllow()
+            return PermissionResultDeny(
+                message="用户已拒绝该计划并结束本轮规划，请停止调用工具，等待用户在下一轮给出新要求。")
+
+        if plan_mode and low == "askuserquestion":
+            return PermissionResultDeny(message="网页端不支持交互提问，请直接调用 ExitPlanMode 提交计划后结束本轮")
+
+        if any(h in low for h in READ_HINTS):
+            return PermissionResultAllow()
+
+        if plan_mode:
+            return PermissionResultDeny(message="Plan 模式仅允许只读调研，请调用 ExitPlanMode 提交计划")
+
+        req = {"reqId": req_id, "kind": "tool", "name": tool_name, "input": tool_input}
+        if not write_request(req):
             return PermissionResultDeny(message="无法写入审批请求")
         print("PERMISSION:" + json.dumps(req, ensure_ascii=False, default=str)[:4000], flush=True)
-        deadline = time.time() + 90
-        while time.time() < deadline:
-            try:
-                with open(decision_path, encoding="utf-8") as f:
-                    d = json.load(f)
-                if d.get("allow"):
-                    return PermissionResultAllow()
-                return PermissionResultDeny(message="用户拒绝了该工具调用")
-            except FileNotFoundError:
-                await asyncio.sleep(0.15)
-            except Exception:
-                await asyncio.sleep(0.15)
-        return PermissionResultDeny(message="审批超时，已自动拒绝")
+        if await wait_decision():
+            return PermissionResultAllow()
+        return PermissionResultDeny(message="用户拒绝了该工具调用")
 
     return handler
 
@@ -109,18 +177,24 @@ def emit_line(prefix, obj):
 
 
 async def attempt(model, prompt, resume, workdir, fork_session=False,
-                  perm_mode="bypass", ctrl_dir=None, req_id=None):
+                  perm_mode="bypass", ctrl_dir=None, req_id=None, mode="build"):
     """用指定模型跑一次，边生成边输出，返回 (ok, retryable, err_text)。
 
     开启 include_partial_messages 后文本由 StreamEvent 的 text_delta 逐 token 输出；
     AssistantMessage 只负责工具块，避免文本重复。若该次尝试失败且可回退，
     前端会收到 fallback(reset=true) 清空本轮半截输出，不会泄漏给下一个模型。
     """
+    is_plan = mode == "plan" and bool(ctrl_dir and req_id)
     approve = perm_mode == "approve" and bool(ctrl_dir and req_id)
+    plan_ref = {}
+    if is_plan:
+        prompt += ("\n\n[当前为 Plan 模式：只做只读调研，不要修改工作目录中的任何文件；"
+                   "方案请写入计划文件并调用 ExitPlanMode 提交，提交后直接结束本轮，不要提问。]")
     options = CodeBuddyAgentOptions(
         model=model,
-        permission_mode="default" if approve else "bypassPermissions",
-        can_use_tool=make_approval(ctrl_dir, req_id) if approve else None,
+        permission_mode="plan" if is_plan else ("default" if approve else "bypassPermissions"),
+        can_use_tool=make_approval(ctrl_dir, req_id, plan_mode=is_plan, plan_ref=plan_ref)
+        if (approve or is_plan) else None,
         env={
             "HOME": "/home/zht/webapp/data/codebuddy-home",
             "CODEBUDDY_INTERNET_ENVIRONMENT": "internal",
@@ -142,6 +216,10 @@ async def attempt(model, prompt, resume, workdir, fork_session=False,
             emit_line("TEXT:", block.text)
         elif isinstance(block, ToolUseBlock):
             tool_names[block.id] = block.name
+            if is_plan and isinstance(block.input, dict):
+                fp = str(block.input.get("file_path") or "")
+                if "/.codebuddy/plans/" in fp and fp.endswith(".md"):
+                    plan_ref["path"] = fp
             emit_line("TOOL:", {"name": block.name, "input": block.input})
         elif isinstance(block, ToolResultBlock):
             content = block.content
@@ -226,6 +304,7 @@ async def main():
     resume = payload.get("session_id") or None
     fork_session = bool(payload.get("fork_session")) and bool(resume)
     perm_mode = payload.get("perm_mode") or "bypass"
+    mode = "plan" if payload.get("mode") == "plan" else "build"
     ctrl_dir = payload.get("ctrl_dir") or None
     req_id = payload.get("req_id") or None
     workdir = payload.get("workdir") or os.environ.get("CODEBUDDY_WORKDIR") or WORKDIR
@@ -282,7 +361,7 @@ async def main():
         ok, retryable, err = await attempt(
             model, prompt, resume, workdir,
             fork_session=fork_session, perm_mode=perm_mode,
-            ctrl_dir=ctrl_dir, req_id=req_id,
+            ctrl_dir=ctrl_dir, req_id=req_id, mode=mode,
         )
         if ok:
             return

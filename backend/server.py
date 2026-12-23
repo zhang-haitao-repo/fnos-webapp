@@ -1183,9 +1183,10 @@ class H(BaseHTTPRequestHandler):
                     if isinstance(m, dict) and m.get("role") in ("user", "assistant"):
                         prefix.append({"role": m["role"], "text": str(m.get("text") or "")[:6000]})
             perm_mode = "approve" if data.get("permMode") == "approve" else "bypass"
+            mode = "plan" if data.get("mode") == "plan" else "build"
             ctrl_dir = None
-            if perm_mode == "approve":
-                # 审批模式需要稳定的 reqId：由前端生成并校验，便于前端回传决策
+            if perm_mode == "approve" or mode == "plan":
+                # 审批与 Plan 模式都需要稳定的 reqId：由前端生成并校验，便于前端回传决策
                 req_id = re.sub(r"[^0-9a-f]", "", str(data.get("reqId") or ""))[:16]
                 if len(req_id) != 16:
                     req_id = secrets.token_hex(8)
@@ -1195,7 +1196,7 @@ class H(BaseHTTPRequestHandler):
                 "prompt": prompt, "session_id": sid, "model": wanted_model,
                 "workdir": AI_WORKDIR, "images": image_paths,
                 "fork_session": fork_session, "parent_sid": parent_sid,
-                "prefix": prefix, "perm_mode": perm_mode,
+                "prefix": prefix, "perm_mode": perm_mode, "mode": mode,
                 "ctrl_dir": ctrl_dir, "req_id": req_id,
             }, ensure_ascii=False)
             try:
@@ -1255,6 +1256,13 @@ class H(BaseHTTPRequestHandler):
                         meta = {}
                     return emit({"type": "permission", "reqId": meta.get("reqId"),
                                  "name": meta.get("name"), "input": meta.get("input")})
+                if line.startswith("PLAN:"):
+                    try:
+                        meta = json.loads(line[5:])
+                    except Exception:
+                        meta = {}
+                    return emit({"type": "plan", "reqId": meta.get("reqId"),
+                                 "plan": meta.get("plan")})
                 if line.startswith("FALLBACK:"):
                     try:
                         fb = json.loads(line[9:])
