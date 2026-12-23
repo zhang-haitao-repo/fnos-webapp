@@ -361,7 +361,9 @@
    ============================================================ */
 body.chat-page{
   --bg:#0d0f12; --surface:#13161b; --surface-2:#191d23; --surface-3:#20252d;
-  --txt:#e6e9ed; --muted:#9099a4; --faint:#636d79;
+  --txt:#e8ebef; --muted:#a3acb7; --faint:#7c8693;
+  --sans:"IBM Plex Sans",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"SF Mono",Consolas,"Liberation Mono",monospace;
   --line:rgba(255,255,255,.07); --line-strong:rgba(255,255,255,.13);
   --accent:#7fd3a6; --state-ok:#7fd3a6; --state-plan:#8ab8f0;
   --state-warn:#e5b567; --state-error:#e58484; --state-info:#8ab8f0;
@@ -369,7 +371,7 @@ body.chat-page{
   --state-warn-bg:rgba(229,181,103,.09); --state-error-bg:rgba(229,132,132,.09);
   --card:transparent; --radius:8px;
   height:100dvh;overflow:hidden;background:var(--bg);color:var(--txt);
-  font-size:14px;line-height:1.6;
+  font-size:14px;line-height:1.6;font-family:var(--sans);
 }
 body.chat-page .bg-glow,body.chat-page .grid-bg{display:none!important}
 body.chat-page ::-webkit-scrollbar{width:8px;height:8px}
@@ -613,6 +615,82 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
   .jump-bottom{bottom:62px}
   .perm-card .btn,.msg-actions button,.term-keys button,.tree-copy,.tree-row,.term-tab{min-height:38px}
 }
+
+/* ============================================================
+   v3 精修：SVG 图标体系 / 对比度 / 微交互 / 菜单收拢
+   ============================================================ */
+body.chat-page .icon{width:14px;height:14px;flex:none;stroke-width:1.9;vertical-align:-.15em}
+body.chat-page .btn .icon,body.chat-page .model-pill .icon,body.chat-page .more-menu .icon{width:14px;height:14px}
+body.chat-page .btn.icon-only{width:32px;min-width:32px;padding:0}
+body.chat-page .btn.icon-only .icon{width:16px;height:16px}
+body.chat-page .model-pill .icon:first-child{color:var(--accent)}
+body.chat-page .mode-pill.plan .icon:first-child{color:var(--state-plan)}
+body.chat-page .model-pill.fallback .icon:first-child{color:var(--state-warn)}
+body.chat-page .tool-step summary{display:flex;align-items:center;gap:5px}
+body.chat-page .tool-step summary::before{content:none}
+body.chat-page .tool-step summary .icon{width:12px;height:12px;opacity:.9}
+body.chat-page .tool-step .tool-progress{margin-left:0}
+body.chat-page .tool-step .tool-tag{margin-left:auto}
+body.chat-page .perm-head{display:flex;align-items:center;gap:6px}
+body.chat-page .perm-head .icon{width:13px;height:13px}
+body.chat-page .path-chip,.body.chat-page .file-chip{display:inline-flex;align-items:center;gap:4px}
+body.chat-page .path-chip .icon,body.chat-page .file-chip .icon{width:12px;height:12px}
+body.chat-page .jump-bottom{display:none;align-items:center;gap:5px}
+body.chat-page .jump-bottom.on{display:inline-flex}
+body.chat-page .jump-bottom .icon{width:12px;height:12px}
+body.chat-page .si-btn{display:inline-grid;place-items:center}
+body.chat-page .si-btn .icon{width:13px;height:13px}
+body.chat-page .attach-menu button{display:flex;align-items:center;gap:9px}
+body.chat-page .attach-menu button .icon{width:14px;height:14px;color:var(--muted)}
+body.chat-page .ficon .icon{width:22px;height:22px;color:var(--faint)}
+body.chat-page .deco-glyph{font-family:var(--mono);font-size:12px;opacity:.7}
+
+/* 更多菜单：低频入口收拢 */
+.more-menu{display:none;position:absolute;top:calc(100% + 6px);right:0;z-index:60;min-width:164px;padding:5px;
+  background:var(--surface-2);border:1px solid var(--line-strong);border-radius:9px;box-shadow:0 18px 48px rgba(0,0,0,.55)}
+.more-menu.on{display:block}
+.more-menu button,.more-menu a{display:flex;align-items:center;gap:9px;width:100%;text-align:left;
+  padding:8px 10px;border:0;border-radius:6px;background:transparent;color:var(--muted);
+  font-family:inherit;font-size:12.5px;text-decoration:none;cursor:pointer;transition:background .15s,color .15s}
+.more-menu button:hover,.more-menu a:hover{background:var(--surface-3);color:var(--txt)}
+.more-menu button.on .icon{color:var(--state-warn)}
+.more-menu .icon{width:14px;height:14px}
+
+/* 微交互：150–250ms，克制不抢戏 */
+@keyframes chat-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+body.chat-page .chat-log .msg{animation:chat-enter .2s ease-out both}
+body.chat-page .cursor-blink{width:2px;height:1.05em;background:var(--accent);border-radius:1px;animation:blink .9s steps(1) infinite}
+body.chat-page .thinking i{background:var(--accent)}
+body.chat-page .btn,body.chat-page .model-pill,body.chat-page .welcome-item,body.chat-page .session-item,
+body.chat-page .tree-row,body.chat-page .q-opt{transition:background .16s,border-color .16s,color .16s}
+body.chat-page .msg-actions button{transition:background .15s,color .15s}
+body.chat-page .md-body a{transition:border-color .15s}
+@media(prefers-reduced-motion:reduce){
+  body.chat-page .chat-log .msg{animation:none}
+  body.chat-page .cursor-blink,body.chat-page .thinking i,body.chat-page .tool-step .tool-progress{animation:none}
+}
+
+/* 欢迎起始页：居中、图标 + 标题 + 说明 */
+body.chat-page .welcome-card{max-width:660px;margin:auto;padding:44px 0;text-align:center}
+body.chat-page .welcome-card h2{font-size:24px;margin:0 0 8px}
+body.chat-page .welcome-card::after{content:'输入消息，或选择下面的快捷开始';display:block;font-size:12.5px;color:var(--faint);margin-bottom:26px}
+body.chat-page .welcome-item{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:14px 16px;text-align:left}
+body.chat-page .welcome-item .w-icon{display:grid;place-items:center;width:28px;height:28px;border-radius:7px;
+  background:var(--surface-2);border:1px solid var(--line);color:var(--accent);margin-bottom:5px}
+body.chat-page .welcome-item .w-icon .icon{width:15px;height:15px}
+body.chat-page .welcome-item .w-title{font-size:13px;font-weight:500;color:var(--txt)}
+body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
+
+/* 移动端触控目标 44px */
+@media(max-width:640px){
+  body.chat-page .chat-actions .btn,body.chat-page .model-pill,body.chat-page .btn.icon-only{min-height:42px;min-width:42px}
+  body.chat-page .chat-bar .btn,body.chat-page .chat-bar textarea{min-height:42px}
+  body.chat-page .msg-actions button,body.chat-page .perm-card .btn,body.chat-page .si-btn,
+  body.chat-page .pane-head .btn,body.chat-page .term-keys button,body.chat-page .tree-copy{min-height:44px}
+  body.chat-page .welcome-card{padding:24px 0}
+  body.chat-page .welcome-card h2{font-size:20px}
+  body.chat-page .welcome-grid{grid-template-columns:1fr}
+}
 </style>
 </head>
 <body class="chat-page">
@@ -622,7 +700,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
   <div class="chat-head">
     <h1>AI 聊天</h1>
     <div class="chat-actions" style="position:relative">
-      <button class="model-pill mode-pill" id="mode-toggle" onclick="toggleMode()" title="切换 Plan / Build 模式"><span id="mode-label">⚡ Build</span></button>
+      <button class="model-pill mode-pill" id="mode-toggle" onclick="toggleMode()" title="切换 Plan / Build 模式"><span id="mode-label">Build</span></button>
       <div style="position:relative">
         <button class="model-pill" id="model-pill" onclick="toggleModelMenu()" title="选择模型" aria-haspopup="true" aria-expanded="false"><span id="model-label">hy4flash-free</span><span class="caret">▾</span></button>
         <div class="model-menu" id="model-menu">
@@ -630,9 +708,16 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
           <div id="model-opts"><div class="session-empty">加载中…</div></div>
         </div>
       </div>
-      <button class="btn" id="sessions-btn" onclick="toggleSessions()" title="显示/隐藏会话侧栏">☰ 会话</button>
-      <button class="btn" onclick="clearChat()">新对话</button>
-      <a href="/admin" class="btn">返回管理</a>
+      <button class="btn" id="sessions-btn" onclick="toggleSessions()" title="显示/隐藏会话侧栏"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-panel-left"/></svg><span>会话</span></button>
+      <button class="btn" onclick="clearChat()"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-square-pen"/></svg><span>新对话</span></button>
+      <div style="position:relative">
+        <button class="btn icon-only" id="more-btn" onclick="toggleMoreMenu()" title="更多" aria-haspopup="true" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-more-horizontal"/></svg></button>
+        <div class="more-menu" id="more-menu">
+          <button type="button" id="perm-toggle" onclick="togglePerm()" title="切换工具权限模式"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-shield-check"/></svg><span>宽松模式</span></button>
+          <button type="button" onclick="showRaw()" title="查看原始消息"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-list"/></svg><span>原始消息</span></button>
+          <a href="/admin"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-sliders"/></svg><span>返回管理</span></a>
+        </div>
+      </div>
     </div>
   </div>
   <div class="chat-layout">
@@ -649,23 +734,22 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
         <div class="attach-wrap">
           <button class="btn attach" id="attach" onclick="toggleAttachMenu()" title="添加附件">＋</button>
           <div class="attach-menu" id="attach-menu">
-            <button type="button" onclick="pickFile('image')">🖼️ 上传图片</button>
-            <button type="button" onclick="pickFile('all')">📎 上传文件</button>
-            <button type="button" onclick="pasteHint()">📋 粘贴截图</button>
+            <button type="button" onclick="pickFile('image')"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-image"/></svg><span>上传图片</span></button>
+            <button type="button" onclick="pickFile('all')"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-paperclip"/></svg><span>上传文件</span></button>
+            <button type="button" onclick="pasteHint()"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-clipboard"/></svg><span>粘贴截图</span></button>
           </div>
         </div>
         <div class="attach-previews" id="previews"></div>
         <textarea id="input" placeholder="输入消息…（Enter 发送）"></textarea>
-        <button class="btn stop" id="stop" onclick="stopChat()" title="停止生成">停止</button>
-        <button class="btn btn-primary" id="send" onclick="sendChat()">发送</button>
+        <button class="btn stop" id="stop" onclick="stopChat()" title="停止生成"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-square"/></svg><span>停止</span></button>
+        <button class="btn btn-primary" id="send" onclick="sendChat()"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-arrow-right"/></svg><span>发送</span></button>
       </div>
       <div class="ctx-bar" id="ctx-bar">
         <span id="ctx-tok">0</span>
         <span id="ctx-cost">$0</span>
         <span id="ctx-pct" title="按当前模型窗口估算当前上下文占用"></span>
-        <span class="ctx-act"><button id="perm-toggle" onclick="togglePerm()" title="切换工具权限模式">🛡 宽松</button><button onclick="showRaw()" title="查看原始消息">原始</button></span>
       </div>
-      <button class="jump-bottom" id="jump-bottom" onclick="jumpToBottom()">↓ 跳到最新</button>
+      <button class="jump-bottom" id="jump-bottom" onclick="jumpToBottom()"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-arrow-down"/></svg><span>最新</span></button>
       <div class="drop-hint" id="drop-hint">松开即可添加附件</div>
     </div>
     <div class="side-resizer" id="side-resizer" title="拖拽调整宽度"></div>
@@ -728,6 +812,18 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
 <script src="/static/vendor/addon-fit.min.js"></script>
 <script>
 (function(){
+  function iconSvg(id){return '<svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-'+id+'"/></svg>';}
+  window.toggleMoreMenu=function(){
+    var m=document.getElementById('more-menu'),b=document.getElementById('more-btn');
+    m.classList.toggle('on');b.classList.toggle('open',m.classList.contains('on'));
+    b.setAttribute('aria-expanded',m.classList.contains('on')?'true':'false');
+  };
+  document.addEventListener('click',function(e){
+    var m=document.getElementById('more-menu');
+    if(m&&m.classList.contains('on')&&!e.target.closest('#more-menu')&&!e.target.closest('#more-btn')){
+      m.classList.remove('on');document.getElementById('more-btn').classList.remove('open');
+    }
+  });
   var log=document.getElementById('log'),input=document.getElementById('input'),btn=document.getElementById('send'),busy=false;
   var fileInput=document.getElementById('file'),previews=document.getElementById('previews'),pendingImages=[];
   var attachMenu=document.getElementById('attach-menu'),dropHint=document.getElementById('drop-hint');
@@ -839,7 +935,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
       if(isImage){
         var img=document.createElement('img');img.src=url;img.alt=f.name;box.appendChild(img);
       }else{
-        var ic=document.createElement('span');ic.className='ficon';ic.textContent='📄';box.appendChild(ic);
+        var fi=document.createElement('span');fi.className='ficon';fi.innerHTML=iconSvg('file-text');box.appendChild(fi);
         var nm=document.createElement('span');nm.className='fname';nm.textContent=f.name;box.appendChild(nm);
       }
       var rm=document.createElement('button');rm.className='rm';rm.type='button';rm.textContent='×';rm.title='移除';
@@ -997,7 +1093,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
     s=escHtml(s);
     s=s.replace(/`([^`]+)`/g,function(m,c){
       if(/^(?:~?\/)?[\w.@-]+(?:\/[\w.@-]+)+$/i.test(c)||/^[\w.-]+\.(?:py|js|ts|tsx|html|css|md|json|yaml|yml|sh|txt|log|csv|xml|sql|go|rs|java|conf|ini)$/i.test(c)){
-        return '<a class="path-chip" href="#" data-path="'+escAttr(c)+'" title="点击在右侧预览">📄 '+escHtml(c)+'</a>';
+        return '<a class="path-chip" href="#" data-path="'+escAttr(c)+'" title="点击在右侧预览">'+iconSvg('file-text')+escHtml(c)+'</a>';
       }
       return '<code class="md-code">'+c+'</code>';
     });
@@ -1092,12 +1188,12 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
   // P1-2: 工具 UI —— 状态标签、进度、折叠（完成默认收起，错误默认展开）、diff 着色
   function toolIcon(name){
     var n=(name||'').toLowerCase();
-    if(n.indexOf('read')>=0)return '📖';
-    if(n.indexOf('write')>=0||n.indexOf('edit')>=0)return '✏️';
-    if(n.indexOf('bash')>=0||n.indexOf('shell')>=0)return '⌨️';
-    if(n.indexOf('search')>=0||n.indexOf('grep')>=0||n.indexOf('glob')>=0)return '🔍';
-    if(n.indexOf('task')>=0||n.indexOf('agent')>=0)return '🤖';
-    return '⚙';
+    if(n.indexOf('read')>=0)return iconSvg('book-open');
+    if(n.indexOf('write')>=0||n.indexOf('edit')>=0)return iconSvg('pencil');
+    if(n.indexOf('bash')>=0||n.indexOf('shell')>=0)return iconSvg('terminal');
+    if(n.indexOf('search')>=0||n.indexOf('grep')>=0||n.indexOf('glob')>=0)return iconSvg('search');
+    if(n.indexOf('task')>=0||n.indexOf('agent')>=0)return iconSvg('sparkles');
+    return iconSvg('sliders');
   }
   function toolLabel(name){
     var n=String(name||'tool').toLowerCase();
@@ -1131,7 +1227,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
     if(isStart){
       d=document.createElement('details');d.className='tool-step running';d.open=false;d.title=name||'tool';
       sum=document.createElement('summary');
-      sum.innerHTML='<span class="tool-progress"></span>'+escHtml(toolIcon(name)+' '+label)+'<span class="tool-tag">运行中</span>';
+      sum.innerHTML='<span class="tool-progress"></span>'+toolIcon(name)+'<span>'+escHtml(label)+'</span><span class="tool-tag">运行中</span>';
       body=document.createElement('pre');
       var inp=data&&data.input;
       body.textContent=typeof inp==='string'?inp:JSON.stringify(inp||data,null,2);
@@ -1149,7 +1245,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
       }
       d.className='tool-step '+(isErr?'error':'done');
       d.open=!!isErr;
-      sum.innerHTML=escHtml((isErr?'✗ ':'✓ ')+toolIcon(name)+' '+label)+(isErr?'<span class="tool-tag">错误</span>':'');
+      sum.innerHTML=(isErr?iconSvg('x'):iconSvg('check'))+toolIcon(name)+'<span>'+escHtml(label)+'</span>'+(isErr?'<span class="tool-tag">错误</span>':'');
       body.innerHTML='';
       renderDiff(body,data.content);
     }
@@ -1234,7 +1330,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
   function applyModeLabel(){
     var b=document.getElementById('mode-toggle'),lab=document.getElementById('mode-label');
     if(b)b.classList.toggle('plan',chatMode==='plan');
-    if(lab)lab.textContent=chatMode==='plan'?'🔍 Plan':'⚡ Build';
+    if(lab)lab.innerHTML=iconSvg(chatMode==='plan'?'compass':'zap')+(chatMode==='plan'?' Plan':' Build');
     if(b)b.title=chatMode==='plan'
       ?'Plan 模式：只读调研并给出计划，确认后再执行（点击切回 Build）'
       :'Build 模式：可直接读写文件与执行命令（点击切换为 Plan）';
@@ -1254,7 +1350,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
   // 权限模式：宽松（bypassPermissions，默认）/ 审批（写与执行类工具需确认）
   function applyPermLabel(){
     var b=document.getElementById('perm-toggle');
-    if(b){b.textContent=permMode==='approve'?'🛡 审批':'🛡 宽松';b.classList.toggle('on',permMode==='approve');
+    if(b){b.innerHTML=iconSvg('shield-check')+(permMode==='approve'?'<span>审批模式</span>':'<span>宽松模式</span>');b.classList.toggle('on',permMode==='approve');
       b.title=permMode==='approve'?'审批模式：写文件/执行命令前需点允许':'宽松模式：工具自动放行，点击切换为审批';}
   }
   window.togglePerm=function(){
@@ -1470,7 +1566,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
           if(m&&!m.isImage){
             var chip=document.createElement('a');chip.className='file-chip';
             chip.href='/api/ai/upload/'+encodeURIComponent(id);chip.target='_blank';chip.rel='noopener';
-            chip.textContent='📎 '+m.name;strip.appendChild(chip);
+            chip.innerHTML=iconSvg('paperclip')+escHtml(m.name);strip.appendChild(chip);
           }else{
             var im=document.createElement('img');im.src='/api/ai/upload/'+encodeURIComponent(id);im.alt=(m&&m.name)||'上传的图片';
             strip.appendChild(im);
@@ -1598,7 +1694,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
     }).then(function(){
       try{
       if(activePlanHead){
-        activePlanHead.textContent=sawError?'✗ 计划执行失败，可补充说明后重试':'✅ 计划已执行完成';
+        activePlanHead.innerHTML=iconSvg(sawError?'circle-alert':'circle-check')+(sawError?' 计划执行失败，可补充说明后重试':' 计划已执行完成');
         activePlanHead.style.color=sawError?'var(--state-error)':'var(--state-ok)';
         activePlanHead=null;
       }
@@ -1636,7 +1732,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
 
   function renderPermCard(bubble,d,reqId){
     var card=document.createElement('div');card.className='perm-card';
-    var head=document.createElement('div');head.className='perm-head';head.textContent='🛡 工具审批：'+(d.name||'tool');
+    var head=document.createElement('div');head.className='perm-head';head.innerHTML=iconSvg('shield-check')+' 工具审批：'+escHtml(d.name||'tool');
     var pre=document.createElement('pre');
     try{pre.textContent=JSON.stringify(d.input||{},null,2).slice(0,1500);}catch(e){pre.textContent='';}
     var acts=document.createElement('div');acts.className='perm-acts';
@@ -1657,7 +1753,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
 
   function renderPlanCard(bubble,d,reqId){
     var card=document.createElement('div');card.className='perm-card plan-card';
-    var head=document.createElement('div');head.className='perm-head';head.textContent='📋 计划待确认（Plan 模式）';
+    var head=document.createElement('div');head.className='perm-head';head.innerHTML=iconSvg('clipboard')+' 计划待确认（Plan 模式）';
     var pre=document.createElement('pre');pre.textContent=String(d.plan||'').slice(0,6000);
     var acts=document.createElement('div');acts.className='perm-acts';
     var allow=document.createElement('button');allow.type='button';allow.className='btn btn-primary';allow.textContent='批准计划';
@@ -1669,7 +1765,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
         body:JSON.stringify({reqId:d.reqId,allow:ok})}).catch(function(){});
       acts.innerHTML='';
       if(ok){
-        head.textContent='✅ 计划已批准';head.style.color='var(--state-ok)';
+        head.innerHTML=iconSvg('circle-check')+' 计划已批准';head.style.color='var(--state-ok)';
         activePlanHead=head;
         var go=document.createElement('button');go.type='button';go.className='btn btn-primary';go.textContent='▶ 开始执行（Build）';
         go.onclick=function(){executePlan();};
@@ -1697,7 +1793,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
     var questions=Array.isArray(d.questions)?d.questions.slice(0,4):[];
     if(!questions.length)return;
     var card=document.createElement('div');card.className='perm-card q-card';
-    var head=document.createElement('div');head.className='perm-head';head.textContent='❓ 需要你确认';
+    var head=document.createElement('div');head.className='perm-head';head.innerHTML=iconSvg('help-circle')+' 需要你确认';
     card.appendChild(head);
     var items=[];
     questions.forEach(function(q){
@@ -1750,7 +1846,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
         if(v){answers[s.key]=v;ok=true;}
       });
       if(!ok){hint.textContent='请至少选择一个选项或输入自定义答案';return;}
-      head.textContent='✅ 已提交回答';head.style.color='var(--state-ok)';
+      head.innerHTML=iconSvg('circle-check')+' 已提交回答';head.style.color='var(--state-ok)';
       var lines=items.map(function(s){return '**'+escHtml(s.key)+'**：'+escHtml(answers[s.key]||'（未回答）');});
       hint.innerHTML=mdRender(lines.join('\n\n'));
       finish({reqId:d.reqId,answers:answers});
@@ -1838,9 +1934,9 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
         var dot=document.createElement('span');dot.className='si-dot'+(s.status?' '+s.status:'');dot.title=s.status==='waiting'?'等待回复':(s.status==='failed'?'上次调用失败':'');
         var nm=document.createElement('span');nm.className='si-name';nm.textContent=s.name||'新对话';
         var tm=document.createElement('span');tm.className='si-time';tm.textContent=fmtAgo(s.updated||s.created||0);
-        var pin=document.createElement('button');pin.className='si-btn'+(s.pinned?' pin-on':'');pin.textContent='📌';pin.title=s.pinned?'取消置顶':'置顶';
+        var pin=document.createElement('button');pin.className='si-btn'+(s.pinned?' pin-on':'');pin.innerHTML=iconSvg('pin');pin.title=s.pinned?'取消置顶':'置顶';
         pin.onclick=function(e){e.stopPropagation();togglePin(s);};
-        var ren=document.createElement('button');ren.className='si-btn';ren.textContent='✎';ren.title='重命名';
+        var ren=document.createElement('button');ren.className='si-btn';ren.innerHTML=iconSvg('pencil');ren.title='重命名';
         ren.onclick=function(e){e.stopPropagation();renameSession(s);};
         var del=document.createElement('button');del.className='si-btn danger';del.textContent='×';del.title='删除';
         del.onclick=function(e){e.stopPropagation();deleteSession(s);};
@@ -1872,17 +1968,18 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
       }).catch(function(e){showToast('置顶失败：'+e.message,true);});
   }
   var QUICK_STARTS=[
-    {icon:'🔍',title:'摸清当前工作区',desc:'列出目录结构与关键文件',prompt:'先浏览一下当前工作目录，用简短清单说明项目结构和主要入口文件。'},
-    {icon:'🧭',title:'用 Plan 模式做方案',desc:'只读调研并给出实施计划',prompt:'请先分析一下这个项目的现状，给出一份可执行的改进方案（先不要改代码）。',plan:true},
-    {icon:'🐛',title:'排查一个报错',desc:'粘贴日志或描述现象',prompt:'帮我排查一个报错：请把报错现象或日志贴给我，我来定位原因并给修复建议。'},
-    {icon:'📝',title:'解释一段代码',desc:'贴出代码或指定文件',prompt:'请解释一下这段代码的作用和关键逻辑，并指出可能的坑。'}
+    {icon:'search',title:'摸清当前工作区',desc:'列出目录结构与关键文件',prompt:'先浏览一下当前工作目录，用简短清单说明项目结构和主要入口文件。'},
+    {icon:'compass',title:'用 Plan 模式做方案',desc:'只读调研并给出实施计划',prompt:'请先分析一下这个项目的现状，给出一份可执行的改进方案（先不要改代码）。',plan:true},
+    {icon:'bug',title:'排查一个报错',desc:'粘贴日志或描述现象',prompt:'帮我排查一个报错：请把报错现象或日志贴给我，我来定位原因并给修复建议。'},
+    {icon:'code',title:'解释一段代码',desc:'贴出代码或指定文件',prompt:'请解释一下这段代码的作用和关键逻辑，并指出可能的坑。'}
   ];
   function showEmptyHint(){
     var card=document.createElement('div');card.className='welcome-card';
-    var h=document.createElement('h2');h.textContent='开始一段新对话';
+    var h=document.createElement('h2');h.textContent='今天想做什么？';
     var grid=document.createElement('div');grid.className='welcome-grid';
     QUICK_STARTS.forEach(function(q){
-      var b=document.createElement('button');b.type='button';b.className='welcome-item';b.textContent=q.title;
+      var b=document.createElement('button');b.type='button';b.className='welcome-item';
+      b.innerHTML='<span class="w-icon">'+iconSvg(q.icon)+'</span><span class="w-title">'+escHtml(q.title)+'</span><span class="w-desc">'+escHtml(q.desc)+'</span>';
       b.onclick=function(){
         if(q.plan&&chatMode!=='plan'){chatMode='plan';try{localStorage.setItem(MODE_KEY,chatMode);}catch(e){}applyModeLabel();}
         input.value=q.prompt;autoGrow();input.focus();
@@ -2104,7 +2201,7 @@ body.chat-page .toast.err{border-color:var(--state-error);color:var(--state-erro
       if(!files.length){hideMention();return;}
       files.forEach(function(f){
         var b=document.createElement('button');b.type='button';b.className='mention-opt';
-        b.textContent='📄 '+f.path;b.title=f.path;
+        b.innerHTML=iconSvg('file-text')+' '+escHtml(f.path);b.title=f.path;
         b.onclick=function(){
           var pos=input.selectionStart,pre=input.value.slice(0,pos);
           var at=pre.lastIndexOf('@'+(mentionQuery||''));
