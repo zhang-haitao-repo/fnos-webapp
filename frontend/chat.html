@@ -16,9 +16,9 @@
 .model-pill:hover{border-color:var(--signal);background:rgba(127,216,164,.14)}
 .model-pill .caret{font-size:9px;opacity:.7;transition:transform .16s}
 .model-pill.open .caret{transform:rotate(180deg)}
-.model-pill.fallback{border-color:rgba(251,191,36,.5);color:#fbbf24;background:rgba(251,191,36,.08)}
-.mode-pill.plan{border-color:rgba(96,165,250,.55);color:#93c5fd;background:rgba(96,165,250,.1)}
-.mode-pill.plan:hover{border-color:#93c5fd;background:rgba(96,165,250,.18)}
+.model-pill.fallback{border-color:rgba(251,191,36,.5);color:var(--state-warn);background:var(--state-warn-bg)}
+.mode-pill.plan{border-color:rgba(96,165,250,.55);color:var(--state-plan);background:var(--state-plan-bg)}
+.mode-pill.plan:hover{border-color:var(--state-plan);background:rgba(96,165,250,.18)}
 .model-menu{display:none;position:absolute;top:calc(100% + 8px);left:0;z-index:50;min-width:250px;max-height:min(70vh,560px);overflow-y:auto;padding:6px;background:var(--surface-2,#161c24);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.45)}
 .model-menu.on{display:block}
 .model-menu .mm-head{padding:6px 10px 8px;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line);margin-bottom:4px}
@@ -33,15 +33,15 @@
 .chat-card{flex:1;min-width:0;padding:0;overflow:hidden;display:flex;flex-direction:column}
 .chat-log{flex:1;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:16px}
 .chat-log .msg{max-width:82%;padding:13px 16px;border-radius:12px;font-size:.9375rem;line-height:1.7;white-space:pre-wrap;word-break:break-word;display:block}
-.msg.user{align-self:flex-end;background:rgba(127,216,164,.12);border:1px solid rgba(127,216,164,.3)}
-.msg.ai{align-self:flex-start;background:rgba(255,255,255,.035);border:1px solid var(--line)}
-.msg.err{align-self:center;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.35);color:#fca5a5;font-size:13px}
+.msg.user{align-self:flex-end;background:var(--state-ok-bg);border:1px solid rgba(127,216,164,.3)}
+.chat-log .msg.ai{align-self:flex-start;max-width:100%;background:transparent;border:0;padding:6px 0}
+.msg.err{align-self:center;background:var(--state-error-bg);border:1px solid rgba(248,113,113,.35);color:var(--state-error);font-size:13px}
 .msg .who{display:block;font-size:12px;color:var(--muted);margin-bottom:5px;font-family:var(--mono)}
 .msg-meta{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:11px;font-family:var(--mono);color:var(--muted);opacity:.85}
 .msg-meta b{font-weight:600;color:var(--signal)}
 .chat-bar{border-top:1px solid var(--line);padding:16px;display:flex;gap:12px;align-items:flex-end;background:rgba(255,255,255,.015)}
 .chat-bar textarea{flex:1;min-height:48px;max-height:160px;resize:none;overflow-y:auto;padding:13px 15px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--txt);font-family:inherit;font-size:.9375rem;line-height:1.5;outline:none}
-.chat-bar textarea:focus{border-color:var(--accent)}
+.chat-bar textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(127,216,164,.11)}
 .chat-bar .btn{padding:13px 22px}
 .chat-bar .btn.attach{padding:13px 15px;white-space:nowrap;font-size:16px;line-height:1}
 .attach-wrap{position:relative}
@@ -64,6 +64,7 @@
 .file-chip:hover{border-color:var(--accent2)}
 .chat-bar .btn.stop{display:none}
 .chat-bar .btn.stop.on{display:inline-flex}
+.chat-bar.busy #send{display:none}
 .chat-note{font-size:12px;color:var(--muted);margin-top:12px;line-height:1.6}
 
 /* 思考中 / 流式光标 / 消息操作 / 工具状态 */
@@ -78,18 +79,15 @@
 .msg-actions{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}
 .msg-actions button{border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted);font-size:12px;font-family:var(--mono);padding:5px 11px;min-height:28px;border-radius:7px;cursor:pointer;transition:.15s}
 .msg-actions button:hover{color:var(--txt);border-color:var(--accent2);background:rgba(255,255,255,.07)}
-.msg-actions button.vote-on{color:#4ade80;border-color:rgba(74,222,128,.5);background:rgba(74,222,128,.12)}
-.msg-actions button.retry-btn{color:#fca5a5;border-color:rgba(248,113,113,.5);background:rgba(248,113,113,.1)}
+.msg-actions button.vote-on{color:var(--state-ok);border-color:rgba(74,222,128,.5);background:var(--state-ok-bg)}
+.msg-actions button.retry-btn{color:var(--state-error);border-color:rgba(248,113,113,.5);background:var(--state-error-bg)}
 .msg-actions button.retry-btn:hover{background:rgba(248,113,113,.18)}
-.think-step{margin:0 0 8px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.02);font-size:11px}
+.think-step{margin:0 0 8px;border:1px solid var(--line);border-left:2px solid var(--state-info);border-radius:8px;background:rgba(255,255,255,.02);font-size:11px}
 .think-step summary{cursor:pointer;padding:5px 10px;font-family:var(--mono);color:var(--muted);list-style:none}
 .think-step summary::-webkit-details-marker{display:none}
 .think-step summary::before{content:'▸ '}
 .think-step[open] summary::before{content:'▾ '}
 .think-step pre{margin:0;padding:0 10px 8px;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto}
-.tool-step.running summary{color:#fbbf24}
-.tool-step.done summary{color:#4ade80}
-.tool-step.error summary{color:#f87171}
 .tool-step .spin{display:inline-block;width:9px;height:9px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;margin-right:5px;vertical-align:-1px}
 @keyframes spin{to{transform:rotate(360deg)}}
 
@@ -169,11 +167,11 @@
 .term-tab{padding:8px 10px;font-size:12px;font-family:var(--mono);color:var(--muted);cursor:pointer;border-right:1px solid var(--line);white-space:nowrap;display:flex;align-items:center;gap:7px;flex:none}
 .term-tab.active{color:var(--txt);background:rgba(255,255,255,.05)}
 .term-tab .x{opacity:.45;font-size:14px;line-height:1;border:0;background:none;padding:2px 4px;color:inherit;cursor:pointer;font-family:inherit}
-.term-tab .x:hover{opacity:1;color:#f87171}
+.term-tab .x:hover{opacity:1;color:var(--state-error)}
 .term-panes{flex:1;min-height:0;position:relative}
 .term-pane-inner{position:absolute;inset:0;display:flex;flex-direction:column}
 .term-status{flex:none;font-family:var(--mono);font-size:11px;color:var(--muted);padding:6px 10px;display:flex;align-items:center;gap:7px;border-bottom:1px solid var(--line)}
-.term-status .dot{width:6px;height:6px;border-radius:50%;background:#f87171;flex:none}
+.term-status .dot{width:6px;height:6px;border-radius:50%;background:var(--state-error);flex:none}
 .term-status.on .dot{background:var(--signal);box-shadow:0 0 7px rgba(127,216,164,.5)}
 .term-status .btn{padding:4px 10px;font-size:11px;margin-left:auto}
 .term-wrap{flex:1;min-height:0;display:flex;flex-direction:column;background:rgba(0,0,0,.3);margin:6px;border-radius:8px;border:1px solid var(--line);overflow:hidden}
@@ -188,32 +186,63 @@
 .t-fg-90{color:#5c6370}.t-fg-91{color:#f87171}.t-fg-92{color:#4ade80}.t-fg-93{color:#facc15}.t-fg-94{color:#60a5fa}.t-fg-95{color:#e879f9}.t-fg-96{color:#22d3ee}.t-fg-97{color:#f8fafc}
 .t-bg-40{background:#3f3f3f}.t-bg-41{background:#6b2b2b}.t-bg-42{background:#2d5b36}.t-bg-43{background:#6b5a2b}.t-bg-44{background:#2b4a6b}.t-bg-45{background:#4b2b6b}.t-bg-46{background:#2b5b5b}.t-bg-47{background:#c8c8c8;color:#000}
 .tools{display:block}
-.tool-step{margin:9px 0 0;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.025);font-size:12px}
+.tool-step{margin:9px 0 0;border:1px solid var(--line);border-left:2px solid var(--line);border-radius:9px;background:rgba(255,255,255,.025);font-size:12px}
+.tool-step.running{border-left-color:var(--state-warn)}
+.tool-step.done{border-left-color:var(--state-ok)}
+.tool-step.error{border-left-color:var(--state-error)}
 .tool-step summary{cursor:pointer;padding:7px 11px;font-family:var(--mono);color:var(--accent2);list-style:none;word-break:break-all}
 .tool-step summary::-webkit-details-marker{display:none}
 .tool-step summary::before{content:'▸ '}
 .tool-step[open] summary::before{content:'▾ '}
 .tool-step pre{margin:0;padding:0 11px 10px;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto}
 .tool-step .tool-tag{font-size:9px;letter-spacing:.5px;padding:1px 6px;border-radius:4px;margin-left:6px;background:rgba(255,255,255,.08);color:var(--muted)}
-.tool-step .tool-progress{display:inline-block;width:8px;height:8px;margin-left:6px;border:2px solid rgba(251,191,36,.3);border-top-color:#fbbf24;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-1px}
+.tool-step .tool-progress{display:inline-block;width:8px;height:8px;margin-left:6px;border:2px solid rgba(251,191,36,.3);border-top-color:var(--state-warn);border-radius:50%;animation:spin .7s linear infinite;vertical-align:-1px}
+.tool-step .tool-ms{font-size:10px;color:var(--muted);margin-left:6px;opacity:.8}
+.tool-step.running summary{color:var(--state-warn)}
+.tool-step.done summary{color:var(--state-ok)}
+.tool-step.error summary{color:var(--state-error)}
+/* 每轮执行进度条 */
+.run-progress{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:6px 10px;border:1px solid var(--line);border-left:2px solid var(--state-info);border-radius:8px;background:rgba(125,211,252,.05);font-family:var(--mono);font-size:11px;color:var(--muted)}
+.run-progress.error{border-left-color:var(--state-error);background:var(--state-error-bg)}
+.run-progress.done{border-left-color:var(--state-ok);background:var(--state-ok-bg)}
+.run-progress .rp-bar{flex:1;min-width:48px;height:3px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}
+.run-progress .rp-bar i{display:block;height:100%;width:0;background:var(--state-info);transition:width .25s}
+.run-progress.done .rp-bar i{background:var(--state-ok)}
+.run-progress.error .rp-bar i{background:var(--state-error)}
+/* 顶部运行阶段状态条 */
+.stage-bar{display:none;align-items:center;gap:9px;flex:none;padding:6px 16px;border-bottom:1px solid var(--line);background:rgba(125,211,252,.07);font-family:var(--mono);font-size:11px;color:var(--state-info)}
+.stage-bar.on{display:flex}
+.stage-bar .stage-dot{width:7px;height:7px;border-radius:50%;background:var(--state-info);box-shadow:0 0 8px rgba(125,211,252,.6);animation:pulse 1.4s infinite ease-in-out}
+@keyframes pulse{50%{opacity:.3}}
+.stage-bar .stage-right{margin-left:auto;color:var(--muted)}
+/* Plan → Build 状态链 */
+.plan-steps{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 9px;font-family:var(--mono);font-size:11px}
+.plan-steps span{padding:2px 8px;border:1px solid var(--line);border-radius:99px;color:var(--muted)}
+.plan-steps span.active{border-color:var(--state-plan);color:var(--state-plan);background:var(--state-plan-bg)}
+.plan-steps span.done{border-color:var(--state-ok);color:var(--state-ok);background:var(--state-ok-bg)}
+.plan-steps span.failed{border-color:var(--state-error);color:var(--state-error);background:var(--state-error-bg)}
+.plan-steps em{font-style:normal;opacity:.5}
 /* diff 视图 */
 .tool-diff{margin:0;padding:8px 0;font-family:var(--mono);font-size:11px;line-height:1.5;overflow:auto;max-height:220px}
 .tool-diff .dl{padding:1px 11px;white-space:pre-wrap;word-break:break-all}
-.tool-diff .add{background:rgba(74,222,128,.13);color:#9ae6b4}
-.tool-diff .del{background:rgba(248,113,113,.13);color:#fca5a5}
-.tool-diff .meta{color:#7dd3fc;background:rgba(96,165,250,.1)}
+.tool-diff .add{background:var(--state-ok-bg);color:#9ae6b4}
+.tool-diff .del{background:var(--state-error-bg);color:var(--state-error)}
+.tool-diff .meta{color:var(--state-info);background:var(--state-plan-bg)}
 /* 上下文状态栏 */
 .ctx-bar{display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:7px 16px;border-top:1px solid var(--line);background:rgba(0,0,0,.18);font-family:var(--mono);font-size:11px;color:var(--muted)}
 .ctx-bar b{color:var(--signal);font-weight:600}
-.ctx-bar .ctx-warn{color:#fbbf24}
+.ctx-bar .ctx-warn{color:var(--state-warn)}
 .ctx-bar .ctx-meter{display:inline-block;width:54px;height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden;vertical-align:1px}
 .ctx-bar .ctx-meter i{display:block;height:100%;background:var(--signal);transition:width .3s}
-.ctx-bar .ctx-meter.hot i{background:#fbbf24}
+.ctx-bar .ctx-meter.hot i{background:var(--state-warn)}
+.ctx-bar .ctx-meter.full i{background:var(--state-error)}
+.ctx-bar .ctx-spark{display:inline-flex;align-items:flex-end;gap:2px;height:11px}
+.ctx-bar .ctx-spark i{display:block;width:3px;min-height:2px;border-radius:1px;background:var(--state-info);opacity:.75}
 .ctx-bar .ctx-act{margin-left:auto;display:flex;gap:10px;align-items:center}
 .ctx-bar .ctx-act button{border:0;background:none;color:var(--muted);font-size:11px;font-family:var(--mono);cursor:pointer;padding:2px 4px}
 .ctx-bar .ctx-act button:hover{color:var(--txt);text-decoration:underline}
-.ctx-bar .ctx-act button.on{color:#fbbf24}
-.jump-bottom{display:none;position:absolute;right:18px;bottom:58px;z-index:25;border:1px solid var(--signal);background:rgba(16,24,20,.92);color:var(--signal);border-radius:100px;padding:6px 13px;font-size:12px;font-family:var(--mono);cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.ctx-bar .ctx-act button.on{color:var(--state-warn)}
+.jump-bottom{display:none;position:absolute;right:18px;bottom:58px;z-index:25;border:1px solid var(--signal);background:rgba(16,24,20,.92);color:var(--signal);border-radius:100px;padding:6px 13px;font-size:12px;font-family:var(--mono);cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4);transition:opacity .18s,transform .18s}
 .jump-bottom.on{display:inline-flex;align-items:center;gap:4px}
 /* 会话侧栏 */
 .chat-actions .btn.on{border-color:var(--signal);color:var(--signal);background:rgba(127,216,164,.08)}
@@ -230,15 +259,15 @@
 .session-item:hover{background:rgba(255,255,255,.06)}
 .session-item.active{background:rgba(127,216,164,.1);color:var(--signal)}
 .session-item .si-dot{width:6px;height:6px;border-radius:50%;flex:none;background:transparent}
-.session-item .si-dot.waiting{background:#fbbf24}
-.session-item .si-dot.failed{background:#f87171}
+.session-item .si-dot.waiting{background:var(--state-warn)}
+.session-item .si-dot.failed{background:var(--state-error)}
 .session-item .si-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .session-item .si-time{font-size:10px;color:var(--muted);font-family:var(--mono);flex:none}
 .session-item .si-btn{border:0;background:none;color:var(--muted);font-size:12px;cursor:pointer;padding:3px 4px;border-radius:5px;opacity:.55;line-height:1}
-.session-item .si-btn.pin-on{opacity:1;color:#fbbf24}
+.session-item .si-btn.pin-on{opacity:1;color:var(--state-warn)}
 .session-item:hover .si-btn{opacity:1}
 .session-item .si-btn:hover{color:var(--txt);background:rgba(255,255,255,.1)}
-.session-item .si-btn.danger:hover{color:#f87171}
+.session-item .si-btn.danger:hover{color:var(--state-error)}
 .session-empty{padding:18px 10px;text-align:center;color:var(--muted);font-size:12px}
 .session-empty .retry-link{display:inline-block;margin-top:8px;border:1px solid var(--line);border-radius:6px;padding:4px 10px;color:var(--signal);cursor:pointer;font-family:var(--mono)}
 .session-empty .retry-link:hover{border-color:var(--signal)}
@@ -249,26 +278,40 @@
 .mention-pop.on{display:block}
 .mention-opt{display:block;width:100%;text-align:left;border:0;background:none;color:var(--txt);font-family:var(--mono);font-size:12px;padding:8px 10px;border-radius:6px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mention-opt:hover{background:rgba(127,216,164,.12);color:var(--signal)}
-.perm-card{margin-top:9px;padding:9px 11px;border:1px solid rgba(251,191,36,.45);border-radius:8px;background:rgba(251,191,36,.07);font-size:12px}
-.perm-card .perm-head{font-family:var(--mono);color:#fbbf24;margin-bottom:5px}
+.perm-card{margin-top:9px;padding:9px 11px;border:1px solid rgba(251,191,36,.45);border-radius:8px;background:var(--state-warn-bg);font-size:12px}
+.perm-card .perm-head{font-family:var(--mono);color:var(--state-warn);margin-bottom:5px}
 .perm-card pre{margin:0 0 8px;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre-wrap;word-break:break-all;max-height:120px;overflow:auto}
-.perm-card .perm-acts{display:flex;gap:8px}
+.perm-card .perm-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .perm-card .btn{padding:6px 12px;font-size:12px}
 .plan-card pre{max-height:260px;white-space:pre-wrap;word-break:break-word}
-.q-card{border-color:rgba(96,165,250,.45);background:rgba(96,165,250,.07)}
-.q-card .perm-head{color:#93c5fd}
+.q-card{border-color:rgba(96,165,250,.45);background:var(--state-plan-bg)}
+.q-card .perm-head{color:var(--state-plan)}
 .q-item{margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}
 .q-item:first-of-type{border-top:0;padding-top:0}
-.q-head{display:inline-block;font-family:var(--mono);font-size:10px;color:var(--signal);background:rgba(127,216,164,.1);border:1px solid rgba(127,216,164,.25);border-radius:99px;padding:2px 8px;margin-bottom:5px}
+.q-head{display:inline-block;font-family:var(--mono);font-size:10px;color:var(--state-ok);background:var(--state-ok-bg);border:1px solid rgba(127,216,164,.25);border-radius:99px;padding:2px 8px;margin-bottom:5px}
 .q-text{color:var(--txt);font-size:13px;line-height:1.5;margin-bottom:7px}
 .q-opts{display:flex;flex-direction:column;gap:5px}
-.q-opt{display:block;width:100%;text-align:left;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:rgba(255,255,255,.03);color:var(--txt);cursor:pointer;font-size:12px}
-.q-opt:hover{border-color:rgba(96,165,250,.5);background:rgba(96,165,250,.08)}
-.q-opt.sel{border-color:#93c5fd;background:rgba(96,165,250,.14)}
+.q-opt{display:block;width:100%;text-align:left;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:rgba(255,255,255,.03);color:var(--txt);cursor:pointer;font-size:12px;transition:border-color .15s,background .15s}
+.q-opt:hover{border-color:rgba(96,165,250,.5);background:var(--state-plan-bg)}
+.q-opt.sel{border-color:var(--state-plan);background:rgba(96,165,250,.14)}
 .q-opt .q-desc{display:block;color:var(--muted);font-size:11px;margin-top:2px}
 .q-custom{margin-top:6px;width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:rgba(0,0,0,.2);color:var(--txt);font-family:inherit;font-size:12px;outline:none}
-.q-custom:focus{border-color:#93c5fd}
-.q-summary{color:var(--signal);font-size:12px;line-height:1.7}
+.q-custom:focus{border-color:var(--state-plan)}
+.q-summary{color:var(--state-ok);font-size:12px;line-height:1.7}
+/* 空状态欢迎卡 */
+.welcome-card{align-self:center;width:min(560px,100%);margin:auto 0;padding:28px 30px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(160deg,rgba(127,216,164,.05),rgba(255,255,255,.015))}
+.welcome-card .w-tag{font-family:var(--mono);font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:var(--state-ok)}
+.welcome-card h2{font-size:20px;font-weight:600;margin:7px 0 6px}
+.welcome-card .w-sub{font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:18px}
+.welcome-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.welcome-item{text-align:left;padding:11px 13px;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.025);color:var(--txt);font-family:inherit;font-size:12px;cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
+.welcome-item:hover{border-color:var(--state-ok);background:var(--state-ok-bg);transform:translateY(-1px)}
+.welcome-item .w-icon{display:block;font-size:15px;margin-bottom:3px}
+.welcome-item .w-desc{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+/* 会话列表骨架屏 */
+.sk{height:14px;border-radius:5px;background:linear-gradient(90deg,rgba(255,255,255,.04),rgba(255,255,255,.10),rgba(255,255,255,.04));background-size:200% 100%;animation:shimmer 1.4s linear infinite;margin:10px 6px}
+.sk:nth-child(2n){width:72%}
+@keyframes shimmer{to{background-position:-200% 0}}
 /* 编辑消息 */
 .msg-edit{width:100%;min-height:60px;padding:9px 11px;border:1px solid var(--accent);border-radius:8px;background:rgba(0,0,0,.25);color:var(--txt);font-family:inherit;font-size:14px;line-height:1.5;resize:vertical;outline:none}
 .msg-edit-actions{display:flex;gap:8px;margin-top:8px;justify-content:flex-end}
@@ -310,6 +353,10 @@
   .chat-card{height:calc(100dvh - 224px);min-height:380px}
   .chat-log{padding:14px 12px;gap:11px}
   .chat-log .msg{max-width:94%;font-size:13px;padding:10px 12px}
+  .chat-log .msg.ai{max-width:100%;padding:6px 0}
+  .welcome-card{padding:20px 18px}
+  .welcome-grid{grid-template-columns:1fr}
+  .stage-bar{padding:6px 12px;font-size:10px}
   .msg .who{font-size:11px}
   .chat-bar{padding:10px;gap:7px;flex-wrap:wrap}
   .chat-bar textarea{font-size:16px;min-height:46px;flex-basis:100%;order:1}
@@ -368,6 +415,7 @@
       <div id="session-list" class="sd-list"><div class="session-empty">加载中…</div></div>
     </aside>
     <div class="card chat-card">
+      <div class="stage-bar" id="stage-bar" role="status" aria-live="polite"><span class="stage-dot"></span><span id="stage-text">准备中…</span><span class="stage-right" id="stage-right"></span></div>
       <div class="chat-log" id="log"><div class="msg ai"><span class="who">assistant</span>你好，我是你的私人助手。点击右上角模型标签可切换模型（混元 / DeepSeek / GLM / Kimi / MiniMax 等），当前模型不可用时会自动回退。有什么可以帮你？</div></div>
       <div class="chat-bar" style="position:relative">
         <input type="file" id="file" multiple hidden>
@@ -386,10 +434,12 @@
         <button class="btn btn-primary" id="send" onclick="sendChat()">发送</button>
       </div>
       <div class="ctx-bar" id="ctx-bar">
-        <span>会话累计 <b id="ctx-tok">0</b> tokens</span>
+        <span>累计 <b id="ctx-tok">0</b> tokens</span>
         <span>费用 <b id="ctx-cost">$0</b></span>
         <span>首字 <b id="ctx-ttfb">—</b></span>
-        <span id="ctx-pct" title="按 200k 上下文窗口估算"></span>
+        <span id="ctx-pct" title="按当前模型窗口估算当前上下文占用"></span>
+        <span id="ctx-cache"></span>
+        <span class="ctx-spark" id="ctx-spark" title="最近 10 轮 token 用量"></span>
         <span id="ctx-attach"></span>
         <span class="ctx-warn" id="ctx-warn" style="display:none">⚠ 已接近预算</span>
         <span class="ctx-act"><button id="perm-toggle" onclick="togglePerm()" title="切换工具权限模式">🛡 宽松</button><button onclick="showRaw()" title="查看原始消息">原始消息</button></span>
@@ -461,7 +511,9 @@
   var fileInput=document.getElementById('file'),previews=document.getElementById('previews'),pendingImages=[];
   var attachMenu=document.getElementById('attach-menu'),dropHint=document.getElementById('drop-hint');
   var sidePanel=document.getElementById('side-panel'),sideBody=document.getElementById('side-body');
-  var MAX_ATTACH=6,CTX_WINDOW=200000,CTX_TOK_WARN=150000,CTX_COST_WARN=0.5;
+  var MAX_ATTACH=6,CTX_WINDOW=200000,CTX_WINDOWS={},CTX_COST_WARN=0.5;
+  function ctxWindowFor(model){return CTX_WINDOWS[model]||CTX_WINDOW;}
+  function ctxWarnAt(model){return Math.round(ctxWindowFor(model)*0.75);}
 
   // ---------- 模型选择（主动选择 + 失败回退提示） ----------
   var MODEL_KEY='chat_model_v1',selectedModel='hy4flash-free',modelFallback=false,availableModels=[];
@@ -531,7 +583,7 @@
     try{localStorage.setItem(MODEL_KEY,model);}catch(e){}
     var opts=document.querySelectorAll('.model-opt');
     for(var i=0;i<opts.length;i++)opts[i].classList.toggle('sel',opts[i].getAttribute('data-model')===model);
-    applyModelLabel();
+    applyModelLabel();updateCtxBar();
     document.getElementById('model-menu').classList.remove('on');
     document.getElementById('model-pill').classList.remove('open');
   };
@@ -813,6 +865,7 @@
     var bar=document.querySelector('.chat-bar');if(bar)bar.classList.toggle('busy',v);
     document.getElementById('stop').classList.toggle('on',v);
     if(!v){activeBubble=null;abortCtrl=null;streamNode=null;if(streamRAF){cancelAnimationFrame(streamRAF);streamRAF=0;}
+      setStage('');
       var stopBtn=document.getElementById('stop');if(stopBtn)stopBtn.textContent='停止';
       if(pendingSwitch){var next=pendingSwitch;pendingSwitch=null;setTimeout(function(){switchSession(next);},0);}}
   }
@@ -826,6 +879,52 @@
     if(n.indexOf('search')>=0||n.indexOf('grep')>=0||n.indexOf('glob')>=0)return '🔍';
     if(n.indexOf('task')>=0||n.indexOf('agent')>=0)return '🤖';
     return '⚙';
+  }
+  function toolLabel(name){
+    var n=String(name||'tool').toLowerCase();
+    var map=[
+      ['multiedit','批量修改'],['todowrite','更新任务'],['askuserquestion','交互提问'],
+      ['exitplanmode','提交计划'],['webfetch','抓取网页'],['websearch','搜索网页'],
+      ['read','读取文件'],['edit','修改文件'],['write','写入文件'],
+      ['bash','执行命令'],['shell','执行命令'],['grep','搜索内容'],['glob','查找文件'],
+      ['list','列出目录'],['task','调用子任务'],['agent','调用子任务']
+    ];
+    for(var i=0;i<map.length;i++)if(n.indexOf(map[i][0])>=0)return map[i][1];
+    return String(name||'工具');
+  }
+  function setStage(text,right){
+    var bar=document.getElementById('stage-bar');
+    if(!bar)return;
+    if(!text){bar.classList.remove('on');return;}
+    bar.classList.add('on');
+    document.getElementById('stage-text').textContent=text;
+    document.getElementById('stage-right').textContent=right||'';
+  }
+  function makeRunProgress(bubble){
+    var el=document.createElement('div');el.className='run-progress';
+    el.innerHTML='<span class="rp-stage">准备中</span><span class="rp-bar"><i></i></span><span class="rp-count">工具 0</span><span class="rp-time">0.0s</span>';
+    bubble.querySelector('.tools').parentNode.insertBefore(el,bubble.querySelector('.tools'));
+    return el;
+  }
+  function updateRunProgress(bubble,kind){
+    var el=bubble&&bubble._runProgress;if(!el)return;
+    var st=bubble._runStats||(bubble._runStats={started:0,done:0,failed:0,running:0});
+    if(kind==='tool'){st.started++;st.running++;}
+    else if(kind==='result'){st.running=Math.max(0,st.running-1);st.done++;}
+    else if(kind==='error'){st.running=Math.max(0,st.running-1);st.failed++;}
+    var total=st.started||1,ok=st.done+st.failed;
+    var pct=st.failed?100:Math.round(ok/total*100);
+    var stage=el.querySelector('.rp-stage');
+    stage.textContent=st.failed?'失败 '+st.failed:(st.running?'执行中 '+(st.done+st.failed)+'/'+st.started:(st.started?'完成':'生成中'));
+    el.querySelector('.rp-bar i').style.width=pct+'%';
+    el.querySelector('.rp-count').textContent='工具 '+st.started;
+    el.classList.toggle('error',!!st.failed);
+    if(kind==='finish'){
+      el.classList.toggle('done',!st.failed);
+      var sec=((Date.now()-(bubble._runAt||Date.now()))/1000).toFixed(1)+'s';
+      el.querySelector('.rp-time').textContent=sec;
+      stage.textContent=(st.failed?'✗ 失败 ':'✓ 完成 ')+st.started+' 个工具 · '+sec;
+    }
   }
   function renderDiff(container,content){
     var s=String(content||''),lines=s.split('\n');
@@ -843,9 +942,9 @@
   }
   function addTool(bubble,type,name,data){
     var box=bubble.querySelector('.tools'),isStart=type==='tool',isErr=type==='toolresult'&&data.is_error;
-    var d,sum,body,label=(name||'tool'),i;
+    var d,sum,body,label=toolLabel(name),i;
     if(isStart){
-      d=document.createElement('details');d.className='tool-step running';d.open=false;
+      d=document.createElement('details');d.className='tool-step running';d.open=false;d.title=name||'tool';
       sum=document.createElement('summary');
       sum.innerHTML='<span class="tool-progress"></span>'+escHtml(toolIcon(name)+' '+label)+'<span class="tool-tag">运行中</span>';
       body=document.createElement('pre');
@@ -853,19 +952,20 @@
       body.textContent=typeof inp==='string'?inp:JSON.stringify(inp||data,null,2);
       d.appendChild(sum);d.appendChild(body);box.appendChild(d);
       if(!bubble._pending)bubble._pending=[];
-      bubble._pending.push({d:d,sum:sum,body:body,name:name,done:false});
+      bubble._pending.push({d:d,sum:sum,body:body,name:name,done:false,t0:Date.now()});
     }else{
       var pend=bubble._pending||[],hit=null;
       for(i=pend.length-1;i>=0;i--){if(pend[i].name===name&&!pend[i].done){hit=pend[i];hit.done=true;break;}}
       if(hit){d=hit.d;sum=hit.sum;body=hit.body;}
       else{
-        d=document.createElement('details');d.className='tool-step';
+        d=document.createElement('details');d.className='tool-step';d.title=name||'tool';
         sum=document.createElement('summary');body=document.createElement('pre');
         d.appendChild(sum);d.appendChild(body);box.appendChild(d);
       }
       d.className='tool-step '+(isErr?'error':'done');
       d.open=!!isErr;
-      sum.innerHTML=escHtml((isErr?'✗ ':'✓ ')+toolIcon(name)+' '+label)+(isErr?'<span class="tool-tag">错误</span>':'');
+      var ms=hit?('<span class="tool-ms">'+((Date.now()-hit.t0)/1000).toFixed(1)+'s</span>'):'';
+      sum.innerHTML=escHtml((isErr?'✗ ':'✓ ')+toolIcon(name)+' '+label)+ms+(isErr?'<span class="tool-tag">错误</span>':'');
       body.innerHTML='';
       renderDiff(body,data.content);
     }
@@ -874,15 +974,33 @@
 
   // ---------- 对话历史（localStorage 缓存 + 服务端持久化） ----------
   // 历史 key 用后端 ai_chats 的 sid（等于 SDK 真实 UUID）；无 sid 的临时会话用 'draft'。
-  var msgs=[],abortCtrl=null,activeBubble=null,curSid='draft',sessions=[],ctxTotals={tok:0,cost:0};
-  var permMode='bypass',branchInfo=null,syncTimer=null,streamNode=null,streamRAF=0,pendingSwitch=null;
+  var msgs=[],abortCtrl=null,activeBubble=null,curSid='draft',sessions=[],ctxTotals={tok:0,cost:0,cur:0,hit:0};
+  var permMode='bypass',branchInfo=null,syncTimer=null,streamNode=null,streamRAF=0,pendingSwitch=null,activePlanSteps=null;
   function histKey(sid){return 'chat_history_v2_'+(sid||'draft');}
   function ctxKey(sid){return 'chat_ctx_v2_'+(sid||'draft');}
   function loadMsgs(sid){try{return JSON.parse(localStorage.getItem(histKey(sid))||'[]');}catch(e){return [];}}
   function loadCtx(sid){
-    try{var c=JSON.parse(localStorage.getItem(ctxKey(sid))||'null');if(c)return {tok:Number(c.tok)||0,cost:Number(c.cost)||0};}catch(e){}
-    for(var i=0;i<sessions.length;i++)if(sessions[i].sid===sid)return {tok:Number(sessions[i].tokens)||0,cost:Number(sessions[i].cost)||0};
-    return {tok:0,cost:0};
+    var c=null;
+    try{c=JSON.parse(localStorage.getItem(ctxKey(sid))||'null');}catch(e){}
+    if(!c)for(var i=0;i<sessions.length;i++)if(sessions[i].sid===sid){c={tok:sessions[i].tokens,cost:sessions[i].cost};break;}
+    var tot={tok:Number(c&&c.tok)||0,cost:Number(c&&c.cost)||0,
+             cur:Number(c&&c.cur)||0,hit:Number(c&&c.hit)||0};
+    // 旧版缓存没有 cur：从最近一条带 usage 的消息估算当前上下文占用
+    if(!tot.cur){
+      var saved=loadMsgs(sid);
+      for(var j=saved.length-1;j>=0;j--){var u=saved[j]&&saved[j].usage;if(u){
+        tot.cur=turnInputTokens(u);tot.hit=turnCacheHit(u);break;
+      }}
+    }
+    return tot;
+  }
+  function turnInputTokens(u){
+    u=u||{};
+    return (u.input_tokens||0)+(u.cache_read_input_tokens||0)+(u.cache_creation_input_tokens||0);
+  }
+  function turnCacheHit(u){
+    u=u||{};var inp=turnInputTokens(u);
+    return inp?Math.min(1,(u.cache_read_input_tokens||0)/inp):0;
   }
   function saveCtx(){
     try{localStorage.setItem(ctxKey(curSid),JSON.stringify(ctxTotals));}catch(e){}
@@ -916,12 +1034,29 @@
   function updateCtxBar(){
     document.getElementById('ctx-tok').textContent=ctxTotals.tok.toLocaleString();
     document.getElementById('ctx-cost').textContent='$'+Number(ctxTotals.cost||0).toFixed(4);
-    var pct=Math.min(100,Math.round(ctxTotals.tok/CTX_WINDOW*100));
+    var win=ctxWindowFor(selectedModel),cur=ctxTotals.cur||0;
+    var pct=Math.min(100,Math.round(cur/win*100));
     var meter=document.getElementById('ctx-pct');
-    meter.innerHTML='上下文约 <span class="ctx-meter'+(pct>=70?' hot':'')+'"><i style="width:'+pct+'%"></i></span> '+pct+'%';
-    var att=0;for(var i=0;i<msgs.length;i++)if(msgs[i].attachments)att+=msgs[i].attachments;
+    var cls=pct>=90?' full':(pct>=75?' hot':'');
+    meter.innerHTML='上下文 <span class="ctx-meter'+cls+'"><i style="width:'+pct+'%"></i></span> '+pct+'%';
+    meter.title='当前上下文 ≈ '+cur.toLocaleString()+' / '+win.toLocaleString()+
+      ' tokens（'+selectedModel+'，'+(CTX_WINDOWS[selectedModel]?'模型窗口':'CLI 默认估算窗口')+'）';
+    var cache=document.getElementById('ctx-cache');
+    cache.textContent=cur?('缓存命中 '+Math.round((ctxTotals.hit||0)*100)+'%'):'';
+    // 最近 10 轮用量迷你柱：直观看出哪一轮上下文涨得最快
+    var spark=document.getElementById('ctx-spark');
+    var recent=[];
+    for(var i=msgs.length-1;i>=0&&recent.length<10;i--){
+      var u=msgs[i]&&msgs[i].usage;
+      if(u){var t=turnInputTokens(u)+(u.output_tokens||0);if(t>0)recent.unshift(t);}
+    }
+    var max=Math.max.apply(null,recent.concat([1]));
+    spark.innerHTML=recent.map(function(t){
+      return '<i style="height:'+Math.max(2,Math.round(t/max*11))+'px" title="本轮 '+t.toLocaleString()+' tokens"></i>';
+    }).join('');
+    var att=0;for(var j=0;j<msgs.length;j++)if(msgs[j].attachments)att+=msgs[j].attachments;
     document.getElementById('ctx-attach').textContent=att?'附件 '+att:'';
-    var warn=ctxTotals.cost>=CTX_COST_WARN||ctxTotals.tok>=CTX_TOK_WARN;
+    var warn=ctxTotals.cost>=CTX_COST_WARN||cur>=ctxWarnAt(selectedModel);
     document.getElementById('ctx-warn').style.display=warn?'':'none';
   }
   // 工作模式：Build（直接执行，默认）/ Plan（只读调研并输出计划，确认后另起 Build 轮执行）
@@ -1049,12 +1184,13 @@
   }
   function attachMeta(bubble,m){
     if(!m||!m.usage)return;
-    var u=m.usage||{},tok=(u.input_tokens||0)+(u.output_tokens||0)+(u.cache_read_input_tokens||0)+(u.cache_creation_input_tokens||0);
+    var u=m.usage||{},tok=turnInputTokens(u)+(u.output_tokens||0),hit=Math.round(turnCacheHit(u)*100);
     var el=document.createElement('div');el.className='msg-meta';
     var dur=m.duration_ms?((m.duration_ms/1000).toFixed(1)+'s'):'—';
     var cost=m.cost?('$'+Number(m.cost).toFixed(4)):'—';
     el.innerHTML='<span>耗时 <b>'+escHtml(dur)+'</b></span>'+(m.ttfb?'<span>首字 <b>'+(m.ttfb/1000).toFixed(1)+'s</b></span>':'')+
-      '<span>Token <b>'+(tok||'—')+'</b></span><span>费用 <b>'+escHtml(cost)+'</b></span>'+(m.model?'<span>模型 <b>'+escHtml(m.model)+'</b></span>':'');
+      '<span>Token <b>'+(tok||'—')+'</b></span>'+(hit?'<span>缓存 <b>'+hit+'%</b></span>':'')+
+      '<span>费用 <b>'+escHtml(cost)+'</b></span>'+(m.model?'<span>模型 <b>'+escHtml(m.model)+'</b></span>':'');
     bubble.appendChild(el);
   }
   function renderHistory(){
@@ -1090,10 +1226,10 @@
   window.newSession=function(){
     if(busy)return;
     fetch('/api/ai/chats/new',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(){
-      curSid='draft';msgs=[];ctxTotals={tok:0,cost:0};try{localStorage.removeItem(histKey('draft'));localStorage.removeItem(ctxKey('draft'));}catch(e){}
+      curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0};try{localStorage.removeItem(histKey('draft'));localStorage.removeItem(ctxKey('draft'));}catch(e){}
       updateCtxBar();branchInfo=null;
       log.innerHTML='';clearPreviews();
-      followBottom=true;addMessage('ai','已开启新对话。',Date.now(),true);scroll(true);
+      followBottom=true;showEmptyHint();scroll(true);
       loadSessions();closeMobileSessions();
     }).catch(function(e){showToast('新建会话失败：'+e.message,true);});
   };
@@ -1178,12 +1314,20 @@
     var aiIdx=msgs.length;
     var bubble=addMessage('ai','',Date.now(),false,aiIdx);
     activeBubble=bubble;
+    bubble._runAt=Date.now();bubble._runStats={started:0,done:0,failed:0,running:0};
+    bubble._runProgress=makeRunProgress(bubble);
+    var runTimer=setInterval(function(){
+      if(bubble._runProgress)bubble._runProgress.querySelector('.rp-time').textContent=
+        ((Date.now()-bubble._runAt)/1000).toFixed(1)+'s';
+    },300);
     var body=bubble.querySelector('.body-text'),raw='',got=false,runMeta=null;
     var sentAt=Date.now(),ttfbMs=null,sawError=false,thinkNode=null,thinkText='';
     function resetTurn(){
       raw='';got=false;ttfbMs=null;streamNode=null;thinkText='';thinkNode=null;
       body.innerHTML='';var tools=bubble.querySelector('.tools');if(tools){tools.innerHTML='';bubble._pending=[];}
       var old=bubble.querySelector('.think-step');if(old)old.remove();
+      bubble._runAt=Date.now();bubble._runStats={started:0,done:0,failed:0,running:0};
+      if(bubble._runProgress){bubble._runProgress.className='run-progress';bubble._runProgress.querySelector('.rp-stage').textContent='准备中';bubble._runProgress.querySelector('.rp-bar i').style.width='0%';}
     }
     function paintStream(){
       streamRAF=0;
@@ -1224,9 +1368,14 @@
           var d;try{d=JSON.parse(ev.slice(6));}catch(e){continue;}
           if(d.type==='queued'){
             body.innerHTML='<span class="thinking"><i></i><i></i><i></i> '+escHtml(d.message||'排队中…')+'</span>';
+            setStage('排队中',d.message||'');
           }
-          else if(d.type==='text'){appendText(d.text);}
+          else if(d.type==='text'){
+            appendText(d.text);
+            if(!bubble._runStats.running)setStage('生成回复','工具 '+bubble._runStats.started);
+          }
           else if(d.type==='think'){
+            setStage('思考中','工具 '+bubble._runStats.started);
             thinkText+=d.text;
             if(!thinkNode){
               var det=document.createElement('details');det.className='think-step';det.open=true;
@@ -1237,24 +1386,34 @@
             thinkNode.textContent=thinkText.slice(-4000);
             scroll();
           }
-          else if(d.type==='tool'){addTool(bubble,'tool',d.name,{input:d.input});}
-          else if(d.type==='toolresult'){addTool(bubble,'toolresult',d.name,{content:d.content,is_error:d.is_error});}
-          else if(d.type==='permission'){renderPermCard(bubble,d,reqId);}
-          else if(d.type==='plan'){renderPlanCard(bubble,d,reqId);}
-          else if(d.type==='question'){renderQuestionCard(bubble,d,reqId);}
+          else if(d.type==='tool'){
+            addTool(bubble,'tool',d.name,{input:d.input});
+            updateRunProgress(bubble,'tool');
+            setStage('执行 '+toolLabel(d.name),'第 '+bubble._runStats.started+' 个工具');
+          }
+          else if(d.type==='toolresult'){
+            addTool(bubble,'toolresult',d.name,{content:d.content,is_error:d.is_error});
+            updateRunProgress(bubble,d.is_error?'error':'result');
+            setStage(d.is_error?'工具失败':'执行 '+toolLabel(d.name),
+              '已完成 '+(bubble._runStats.done+bubble._runStats.failed)+'/'+bubble._runStats.started);
+          }
+          else if(d.type==='permission'){setStage('等待你确认','工具审批');renderPermCard(bubble,d,reqId);}
+          else if(d.type==='plan'){setStage('等待你确认','计划确认');renderPlanCard(bubble,d,reqId);}
+          else if(d.type==='question'){setStage('等待你确认','交互提问');renderQuestionCard(bubble,d,reqId);}
           else if(d.type==='fallback'){
-            modelFallback=true;applyModelLabel();
+            modelFallback=true;applyModelLabel();setStage('切换模型',d.from+' → '+d.to);
             if(d.reset)resetTurn();
             appendText((got?'\n\n':'')+'[提示] 模型 '+d.from+' 当前不可用，已自动切换到 '+d.to+'。');
           }
           else if(d.type==='error'){
-            sawError=true;
+            sawError=true;updateRunProgress(bubble,'error');
             var hint=d.code==='BUSY'?'（排队超时，可点下方「重试」）'
               :(d.code==='MAX_TURNS'?'（任务步骤过多，可简化请求后重试）'
               :(d.code==='NO_RESULT'?'（可点下方「重试」）':''));
             appendText((got?'\n\n':'')+'[错误] '+d.message+(hint?' '+hint:''));
           }
           else if(d.type==='result'){
+            setStage('统计本轮','工具 '+bubble._runStats.started);
             // 仅当实际模型与用户选择不一致时标记回退（fallback 事件已标记）
             if(d.model&&d.model!==selectedModel){modelFallback=true;applyModelLabel();}
             // 首次 RESULT 回写真实 UUID：把 draft 历史迁移到该 sid 桶
@@ -1279,6 +1438,13 @@
       sawError=true;
       appendText((raw?'\n\n':'')+(e.name==='AbortError'?'[已停止]':'[错误] '+e.message));
     }).then(function(){
+      clearInterval(runTimer);
+      updateRunProgress(bubble,'finish');
+      if(activePlanSteps){
+        if(sawError)planStepsState(activePlanSteps,'failed');
+        else planStepsState(activePlanSteps,'done');
+        activePlanSteps=null;
+      }
       if(streamRAF){cancelAnimationFrame(streamRAF);streamRAF=0;}
       body.innerHTML=got?mdRender(raw):'（无回复）';
       streamNode=null;
@@ -1292,7 +1458,9 @@
       if(branchInfo&&!sawError)branchInfo=null;
       var rec={role:'assistant',text:raw,ts:Date.now()};
       if(runMeta){
-        var u=runMeta.usage||{},tok=(u.input_tokens||0)+(u.output_tokens||0)+(u.cache_read_input_tokens||0)+(u.cache_creation_input_tokens||0);
+        var u=runMeta.usage||{},inp=turnInputTokens(u),tok=inp+(u.output_tokens||0);
+        // 当前上下文占用取最近一轮的输入（含缓存命中），避免跨轮重复累加历史 token
+        if(inp){ctxTotals.cur=inp;ctxTotals.hit=turnCacheHit(u);}
         ctxTotals.tok+=tok;ctxTotals.cost+=Number(runMeta.total_cost_usd||0);saveCtx();
         rec.usage=u;rec.cost=runMeta.total_cost_usd;rec.model=runMeta.model;
         rec.duration_ms=runMeta.duration_ms;rec.ttfb=ttfbMs;
@@ -1318,7 +1486,7 @@
       fetch('/api/ai/permission',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({reqId:d.reqId,allow:ok})}).catch(function(){});
       card.textContent='已'+(ok?'允许':'拒绝')+' '+(d.name||'工具');
-      card.style.color=ok?'var(--signal)':'#f87171';
+      card.style.color=ok?'var(--state-ok)':'var(--state-error)';
     }
     allow.onclick=function(){decide(true);};deny.onclick=function(){decide(false);};
     acts.appendChild(allow);acts.appendChild(deny);
@@ -1326,9 +1494,24 @@
     bubble.appendChild(card);scroll();
   }
 
+  function makePlanSteps(){
+    var el=document.createElement('div');el.className='plan-steps';
+    el.innerHTML='<span data-s="1" class="done">规划 ✓</span><em>→</em><span data-s="2">待执行</span><em>→</em><span data-s="3">构建</span>';
+    return el;
+  }
+  function planStepsState(el,phase){
+    if(!el)return;
+    var s1=el.querySelector('[data-s="1"]'),s2=el.querySelector('[data-s="2"]'),s3=el.querySelector('[data-s="3"]');
+    s1.className='done';s1.textContent='规划 ✓';
+    if(phase==='approved'){s2.className='active';s2.textContent='待执行';s3.className='';s3.textContent='构建';}
+    else if(phase==='building'){s2.className='done';s2.textContent='执行中 ✓';s3.className='active';s3.textContent='构建中';}
+    else if(phase==='done'){s2.className='done';s2.textContent='执行中 ✓';s3.className='done';s3.textContent='构建完成 ✓';}
+    else if(phase==='failed'){s2.className='done';s2.textContent='执行中 ✓';s3.className='failed';s3.textContent='构建失败';}
+  }
   function renderPlanCard(bubble,d,reqId){
     var card=document.createElement('div');card.className='perm-card plan-card';
     var head=document.createElement('div');head.className='perm-head';head.textContent='📋 计划待确认（Plan 模式）';
+    var steps=makePlanSteps();
     var pre=document.createElement('pre');pre.textContent=String(d.plan||'').slice(0,6000);
     var acts=document.createElement('div');acts.className='perm-acts';
     var allow=document.createElement('button');allow.type='button';allow.className='btn btn-primary';allow.textContent='批准计划';
@@ -1340,25 +1523,28 @@
         body:JSON.stringify({reqId:d.reqId,allow:ok})}).catch(function(){});
       acts.innerHTML='';
       if(ok){
-        head.textContent='✅ 计划已批准';head.style.color='var(--signal)';
+        head.textContent='✅ 计划已批准';head.style.color='var(--state-ok)';
+        planStepsState(steps,'approved');
         var go=document.createElement('button');go.type='button';go.className='btn btn-primary';go.textContent='▶ 开始执行（Build）';
-        go.onclick=function(){executePlan();};
+        go.onclick=function(){executePlan(steps);};
         acts.appendChild(go);
       }else{
-        head.textContent='已拒绝计划，可补充要求后重新规划';head.style.color='#f87171';
+        head.textContent='已拒绝计划，可补充要求后重新规划';head.style.color='var(--state-error)';
       }
       scroll();
     }
     allow.onclick=function(){decide(true);};deny.onclick=function(){decide(false);};
     acts.appendChild(allow);acts.appendChild(deny);
-    card.appendChild(head);card.appendChild(pre);card.appendChild(acts);
+    card.appendChild(head);card.appendChild(steps);card.appendChild(pre);card.appendChild(acts);
     bubble.appendChild(card);scroll();
   }
-  function executePlan(){
+  function executePlan(steps){
     if(busy)return;
     chatMode='build';
     try{localStorage.setItem(MODE_KEY,chatMode);}catch(e){}
     applyModeLabel();
+    activePlanSteps=steps||null;
+    planStepsState(activePlanSteps,'building');
     abortCtrl=new AbortController();
     sendPrompt('已批准上述计划，请按计划开始执行。',false,[],null);
   }
@@ -1420,7 +1606,7 @@
         if(v){answers[s.key]=v;ok=true;}
       });
       if(!ok){hint.textContent='请至少选择一个选项或输入自定义答案';return;}
-      head.textContent='✅ 已提交回答';head.style.color='var(--signal)';
+      head.textContent='✅ 已提交回答';head.style.color='var(--state-ok)';
       var lines=items.map(function(s){return '**'+escHtml(s.key)+'**：'+escHtml(answers[s.key]||'（未回答）');});
       hint.innerHTML=mdRender(lines.join('\n\n'));
       finish({reqId:d.reqId,answers:answers});
@@ -1495,7 +1681,7 @@
   function renderSessions(){
     var box=document.getElementById('session-list');box.innerHTML='';
     if(sessionsError){box.appendChild(renderSessionsError(sessionsError));return;}
-    if(sessionsLoading&&!sessions.length){box.innerHTML='<div class="session-empty">正在加载会话…</div>';return;}
+    if(sessionsLoading&&!sessions.length){box.innerHTML='<div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div>';return;}
     var list=sessions.filter(function(s){return !sessionFilter||(s.name||'').toLowerCase().indexOf(sessionFilter)>=0||(s.sid||'').indexOf(sessionFilter)>=0;});
     if(!list.length){box.innerHTML='<div class="session-empty">'+(sessionFilter?'无匹配会话':'还没有会话，发一条消息开始吧')+'</div>';return;}
     var groups=[['置顶',list.filter(function(s){return s.pinned;})],['今天',[]],['昨天',[]],['更早',[]]];
@@ -1541,8 +1727,33 @@
         if(d.ok){s.pinned=!!d.pinned;renderSessions();}
       }).catch(function(e){showToast('置顶失败：'+e.message,true);});
   }
+  var QUICK_STARTS=[
+    {icon:'🔍',title:'摸清当前工作区',desc:'列出目录结构与关键文件',prompt:'先浏览一下当前工作目录，用简短清单说明项目结构和主要入口文件。'},
+    {icon:'🧭',title:'用 Plan 模式做方案',desc:'只读调研并给出实施计划',prompt:'请先分析一下这个项目的现状，给出一份可执行的改进方案（先不要改代码）。',plan:true},
+    {icon:'🐛',title:'排查一个报错',desc:'粘贴日志或描述现象',prompt:'帮我排查一个报错：请把报错现象或日志贴给我，我来定位原因并给修复建议。'},
+    {icon:'📝',title:'解释一段代码',desc:'贴出代码或指定文件',prompt:'请解释一下这段代码的作用和关键逻辑，并指出可能的坑。'}
+  ];
   function showEmptyHint(){
-    addMessage('ai','这是空会话，发一条消息开始吧。',Date.now(),true);scroll(true);
+    var card=document.createElement('div');card.className='welcome-card';
+    var tag=document.createElement('div');tag.className='w-tag';tag.textContent='AI Workspace';
+    var h=document.createElement('h2');h.textContent='开始一段新对话';
+    var sub=document.createElement('div');sub.className='w-sub';
+    sub.textContent='直接输入问题，或点下面的快捷入口。支持 @ 引用本地文件、拖拽附件，以及 Plan / Build 模式切换。';
+    var grid=document.createElement('div');grid.className='welcome-grid';
+    QUICK_STARTS.forEach(function(q){
+      var b=document.createElement('button');b.type='button';b.className='welcome-item';
+      var ic=document.createElement('span');ic.className='w-icon';ic.textContent=q.icon;
+      var tt=document.createElement('span');tt.textContent=q.title;
+      var ds=document.createElement('span');ds.className='w-desc';ds.textContent=q.desc;
+      b.appendChild(ic);b.appendChild(tt);b.appendChild(ds);
+      b.onclick=function(){
+        if(q.plan&&chatMode!=='plan'){chatMode='plan';try{localStorage.setItem(MODE_KEY,chatMode);}catch(e){}applyModeLabel();}
+        input.value=q.prompt;autoGrow();input.focus();
+      };
+      grid.appendChild(b);
+    });
+    card.appendChild(tag);card.appendChild(h);card.appendChild(sub);card.appendChild(grid);
+    log.appendChild(card);scroll(true);
   }
   function switchSession(s){
     if(busy){pendingSwitch=s;showToast('AI 回复中，切换已排队：'+(s.name||'新对话'));return;}
@@ -1576,7 +1787,7 @@
       .then(function(){
         try{localStorage.removeItem(histKey(s.sid));localStorage.removeItem(ctxKey(s.sid));}catch(e){}
         sessions=sessions.filter(function(x){return x.sid!==s.sid;});
-        if(s.sid===curSid){curSid='draft';msgs=[];ctxTotals={tok:0,cost:0};log.innerHTML='';addMessage('ai','已删除会话，可开启新对话。',Date.now(),true);updateCtxBar();}
+        if(s.sid===curSid){curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0};log.innerHTML='';showEmptyHint();updateCtxBar();}
         renderSessions();
       }).catch(function(e){showToast('删除会话失败：'+e.message,true);});
   }
@@ -1994,6 +2205,9 @@
   // 初始化模型选择器：从 status 拉取后端可用模型列表并渲染
   applyModelLabel();
   fetch('/api/ai/status').then(function(r){return r.json();}).then(function(d){
+    if(d&&d.context_windows)CTX_WINDOWS=d.context_windows;
+    if(d&&d.default_context_window)CTX_WINDOW=d.default_context_window;
+    updateCtxBar();
     if(d&&d.models&&d.models.length){
       renderModelOptions(d.models);
       // 若本地保存的模型已不在可用列表，回退到默认

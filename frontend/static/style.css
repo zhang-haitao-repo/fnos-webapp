@@ -6,6 +6,10 @@
   /* 兼容聊天页 / 管理页的既有变量 */
   --bg2:#12171B; --card:rgba(255,255,255,.035); --txt:#E7ECEA;
   --accent:#7FD8A4; --accent2:#9BA6A3; --pink:#f472b6;
+  /* 语义状态色：Plan / 警告 / 错误 / 信息，统一卡片与状态条使用 */
+  --state-ok:#7FD8A4; --state-plan:#93C5FD; --state-warn:#FBBF24; --state-error:#F87171; --state-info:#7DD3FC;
+  --state-ok-bg:rgba(127,216,164,.12); --state-plan-bg:rgba(96,165,250,.10);
+  --state-warn-bg:rgba(251,191,36,.10); --state-error-bg:rgba(248,113,113,.10);
   --grad:linear-gradient(120deg,#5b4bd9,#176b87); --grad-strong:linear-gradient(120deg,#5b4bd9,#176b87);
 }
 *{margin:0;padding:0;box-sizing:border-box}
