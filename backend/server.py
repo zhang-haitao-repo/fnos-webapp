@@ -1070,6 +1070,31 @@ class H(BaseHTTPRequestHandler):
             except OSError:
                 return self.json({"error": "Write failed"}, 500)
             return self.json({"ok": True})
+        if path == "/api/ai/question":
+            req_id = str(data.get("reqId") or "")
+            if not re.fullmatch(r"[0-9a-f]{16}", req_id):
+                return self.json({"error": "Bad reqId"}, 400)
+            cdir = os.path.join(AI_CTRL_DIR, req_id)
+            if not os.path.isdir(cdir):
+                return self.json({"error": "Expired"}, 404)
+            answers = data.get("answers")
+            if not isinstance(answers, dict):
+                answers = {}
+            payload = {
+                "answers": {str(k)[:200]: str(v)[:500] for k, v in answers.items()
+                            if str(v).strip()},
+                "cancel": bool(data.get("cancel")),
+                "ts": time.time(),
+            }
+            tmp = os.path.join(cdir, "answer.tmp")
+            dst = os.path.join(cdir, "answer.json")
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(payload, f, ensure_ascii=False)
+                os.replace(tmp, dst)
+            except OSError:
+                return self.json({"error": "Write failed"}, 500)
+            return self.json({"ok": True})
         sid = data.get("sid") or ""
         if not sid:
             return self.json({"error": "Missing sid"}, 400)
@@ -1184,14 +1209,12 @@ class H(BaseHTTPRequestHandler):
                         prefix.append({"role": m["role"], "text": str(m.get("text") or "")[:6000]})
             perm_mode = "approve" if data.get("permMode") == "approve" else "bypass"
             mode = "plan" if data.get("mode") == "plan" else "build"
-            ctrl_dir = None
-            if perm_mode == "approve" or mode == "plan":
-                # 审批与 Plan 模式都需要稳定的 reqId：由前端生成并校验，便于前端回传决策
-                req_id = re.sub(r"[^0-9a-f]", "", str(data.get("reqId") or ""))[:16]
-                if len(req_id) != 16:
-                    req_id = secrets.token_hex(8)
-                ctrl_dir = os.path.join(AI_CTRL_DIR, req_id)
-                os.makedirs(ctrl_dir, exist_ok=True)
+            # 每轮都分配稳定的 reqId 与控制目录：审批、计划确认、AskUserQuestion 问答共用
+            req_id = re.sub(r"[^0-9a-f]", "", str(data.get("reqId") or ""))[:16]
+            if len(req_id) != 16:
+                req_id = secrets.token_hex(8)
+            ctrl_dir = os.path.join(AI_CTRL_DIR, req_id)
+            os.makedirs(ctrl_dir, exist_ok=True)
             payload = json.dumps({
                 "prompt": prompt, "session_id": sid, "model": wanted_model,
                 "workdir": AI_WORKDIR, "images": image_paths,
@@ -1263,6 +1286,13 @@ class H(BaseHTTPRequestHandler):
                         meta = {}
                     return emit({"type": "plan", "reqId": meta.get("reqId"),
                                  "plan": meta.get("plan")})
+                if line.startswith("QUESTION:"):
+                    try:
+                        meta = json.loads(line[9:])
+                    except Exception:
+                        meta = {}
+                    return emit({"type": "question", "reqId": meta.get("reqId"),
+                                 "questions": meta.get("questions")})
                 if line.startswith("FALLBACK:"):
                     try:
                         fb = json.loads(line[9:])
@@ -1404,7 +1434,7 @@ class H(BaseHTTPRequestHandler):
         if u.path in ("/api/ai/chats/new", "/api/ai/chats/rename",
                       "/api/ai/chats/delete", "/api/ai/chats/activate",
                       "/api/ai/chats/pin", "/api/ai/chats/sync",
-                      "/api/ai/chats/usage", "/api/ai/permission"):
+                      "/api/ai/chats/usage", "/api/ai/permission", "/api/ai/question"):
             return self.handle_chat_api(u.path, user)
         if u.path == "/api/ai/upload":
             return self.handle_upload_post(user)

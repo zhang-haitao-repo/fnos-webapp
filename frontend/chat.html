@@ -255,6 +255,20 @@
 .perm-card .perm-acts{display:flex;gap:8px}
 .perm-card .btn{padding:6px 12px;font-size:12px}
 .plan-card pre{max-height:260px;white-space:pre-wrap;word-break:break-word}
+.q-card{border-color:rgba(96,165,250,.45);background:rgba(96,165,250,.07)}
+.q-card .perm-head{color:#93c5fd}
+.q-item{margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}
+.q-item:first-of-type{border-top:0;padding-top:0}
+.q-head{display:inline-block;font-family:var(--mono);font-size:10px;color:var(--signal);background:rgba(127,216,164,.1);border:1px solid rgba(127,216,164,.25);border-radius:99px;padding:2px 8px;margin-bottom:5px}
+.q-text{color:var(--txt);font-size:13px;line-height:1.5;margin-bottom:7px}
+.q-opts{display:flex;flex-direction:column;gap:5px}
+.q-opt{display:block;width:100%;text-align:left;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:rgba(255,255,255,.03);color:var(--txt);cursor:pointer;font-size:12px}
+.q-opt:hover{border-color:rgba(96,165,250,.5);background:rgba(96,165,250,.08)}
+.q-opt.sel{border-color:#93c5fd;background:rgba(96,165,250,.14)}
+.q-opt .q-desc{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.q-custom{margin-top:6px;width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:rgba(0,0,0,.2);color:var(--txt);font-family:inherit;font-size:12px;outline:none}
+.q-custom:focus{border-color:#93c5fd}
+.q-summary{color:var(--signal);font-size:12px;line-height:1.7}
 /* 编辑消息 */
 .msg-edit{width:100%;min-height:60px;padding:9px 11px;border:1px solid var(--accent);border-radius:8px;background:rgba(0,0,0,.25);color:var(--txt);font-family:inherit;font-size:14px;line-height:1.5;resize:vertical;outline:none}
 .msg-edit-actions{display:flex;gap:8px;margin-top:8px;justify-content:flex-end}
@@ -1227,6 +1241,7 @@
           else if(d.type==='toolresult'){addTool(bubble,'toolresult',d.name,{content:d.content,is_error:d.is_error});}
           else if(d.type==='permission'){renderPermCard(bubble,d,reqId);}
           else if(d.type==='plan'){renderPlanCard(bubble,d,reqId);}
+          else if(d.type==='question'){renderQuestionCard(bubble,d,reqId);}
           else if(d.type==='fallback'){
             modelFallback=true;applyModelLabel();
             if(d.reset)resetTurn();
@@ -1346,6 +1361,77 @@
     applyModeLabel();
     abortCtrl=new AbortController();
     sendPrompt('已批准上述计划，请按计划开始执行。',false,[],null);
+  }
+
+  function renderQuestionCard(bubble,d,reqId){
+    var questions=Array.isArray(d.questions)?d.questions.slice(0,4):[];
+    if(!questions.length)return;
+    var card=document.createElement('div');card.className='perm-card q-card';
+    var head=document.createElement('div');head.className='perm-head';head.textContent='❓ 需要你确认';
+    card.appendChild(head);
+    var items=[];
+    questions.forEach(function(q){
+      var key=String(q.question||''),opts=Array.isArray(q.options)?q.options:[];
+      var item=document.createElement('div');item.className='q-item';
+      if(q.header){var chip=document.createElement('span');chip.className='q-head';chip.textContent=String(q.header);item.appendChild(chip);}
+      var txt=document.createElement('div');txt.className='q-text';txt.textContent=key;item.appendChild(txt);
+      var box=document.createElement('div');box.className='q-opts';
+      var state={key:key,multi:!!q.multiSelect,sel:[],buttons:[]};
+      opts.forEach(function(o){
+        var label=String(o.label||''),b=document.createElement('button');
+        b.type='button';b.className='q-opt';
+        var lb=document.createElement('span');lb.className='q-label';lb.textContent=label;b.appendChild(lb);
+        if(o.description){var ds=document.createElement('span');ds.className='q-desc';ds.textContent=String(o.description);b.appendChild(ds);}
+        b.onclick=function(){
+          if(state.multi){
+            var i=state.sel.indexOf(label);
+            if(i>=0)state.sel.splice(i,1);else state.sel.push(label);
+          }else{state.sel=state.sel[0]===label?[]:[label];}
+          custom.value='';
+          sync();
+        };
+        state.buttons.push({b:b,label:label});
+        box.appendChild(b);
+      });
+      var custom=document.createElement('input');custom.type='text';custom.className='q-custom';
+      custom.placeholder='其他（直接输入自定义答案）';custom.autocomplete='off';
+      custom.addEventListener('input',function(){if(custom.value.trim()){state.sel=[];sync();}});
+      state.custom=custom;
+      function sync(){state.buttons.forEach(function(x){x.b.classList.toggle('sel',state.sel.indexOf(x.label)>=0);});}
+      item.appendChild(box);item.appendChild(custom);
+      card.appendChild(item);items.push(state);
+    });
+    var acts=document.createElement('div');acts.className='perm-acts';
+    var submit=document.createElement('button');submit.type='button';submit.className='btn btn-primary';submit.textContent='提交答案';
+    var skip=document.createElement('button');skip.type='button';skip.className='btn';skip.textContent='跳过';
+    var hint=document.createElement('span');hint.className='side-hint';
+    function finish(body){
+      if(!d.reqId)return;
+      submit.disabled=true;skip.disabled=true;
+      items.forEach(function(s){s.buttons.forEach(function(x){x.b.disabled=true;});s.custom.disabled=true;});
+      fetch('/api/ai/question',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(body)}).catch(function(){});
+      acts.innerHTML='';acts.appendChild(hint);scroll();
+    }
+    submit.onclick=function(){
+      var answers={},ok=false;
+      items.forEach(function(s){
+        var v=s.custom.value.trim()||s.sel.join(', ');
+        if(v){answers[s.key]=v;ok=true;}
+      });
+      if(!ok){hint.textContent='请至少选择一个选项或输入自定义答案';return;}
+      head.textContent='✅ 已提交回答';head.style.color='var(--signal)';
+      var lines=items.map(function(s){return '**'+escHtml(s.key)+'**：'+escHtml(answers[s.key]||'（未回答）');});
+      hint.innerHTML=mdRender(lines.join('\n\n'));
+      finish({reqId:d.reqId,answers:answers});
+    };
+    skip.onclick=function(){
+      head.textContent='已跳过提问';head.style.color='var(--muted)';
+      hint.textContent='助手将按已有上下文继续。';
+      finish({reqId:d.reqId,cancel:true});
+    };
+    acts.appendChild(submit);acts.appendChild(skip);acts.appendChild(hint);
+    card.appendChild(acts);bubble.appendChild(card);scroll();
   }
 
   function regen(idx){

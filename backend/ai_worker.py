@@ -101,33 +101,37 @@ def read_plan(tool_input, plan_ref):
     return json.dumps(tool_input or {}, ensure_ascii=False, default=str)
 
 
-def make_approval(ctrl_dir, req_id, plan_mode=False, plan_ref=None):
-    """审批 / Plan 模式：通过控制目录与前端交换允许/拒绝决策。
+def make_approval(ctrl_dir, req_id, plan_mode=False, plan_ref=None, auto_allow=False):
+    """审批 / Plan / 交互问答：通过控制目录与前端交换决策。
 
+    - 宽松模式（auto_allow）：自动放行工具，仅把 AskUserQuestion 转成问答卡片。
     - 审批模式：放行只读工具，写/执行类工具弹审批卡片。
     - Plan 模式：只允许只读调研；ExitPlanMode 把计划推给前端确认，
       其余写/执行类工具直接拒绝，避免绕过只读约束。
     """
     READ_HINTS = ("read", "grep", "glob", "ls", "webfetch", "todowrite", "list")
 
-    async def wait_decision():
-        decision_path = os.path.join(ctrl_dir, "decision.json")
+    async def wait_file(name):
+        path = os.path.join(ctrl_dir, name)
         deadline = time.time() + 90
         while time.time() < deadline:
             try:
-                with open(decision_path, encoding="utf-8") as f:
-                    d = json.load(f)
-                return bool(d.get("allow"))
+                with open(path, encoding="utf-8") as f:
+                    return json.load(f)
             except (FileNotFoundError, ValueError, OSError):
                 await asyncio.sleep(0.15)
-        return False
+        return None
+
+    async def wait_decision():
+        d = await wait_file("decision.json")
+        return bool(d and d.get("allow"))
 
     def write_request(req):
-        decision_path = os.path.join(ctrl_dir, "decision.json")
-        try:
-            os.remove(decision_path)
-        except OSError:
-            pass
+        for name in ("decision.json", "answer.json"):
+            try:
+                os.remove(os.path.join(ctrl_dir, name))
+            except OSError:
+                pass
         try:
             with open(os.path.join(ctrl_dir, "request.json"), "w", encoding="utf-8") as f:
                 json.dump(req, f, ensure_ascii=False, default=str)
@@ -139,6 +143,24 @@ def make_approval(ctrl_dir, req_id, plan_mode=False, plan_ref=None):
 
     async def handler(tool_name, tool_input, opts):
         low = (tool_name or "").lower()
+        if low == "askuserquestion":
+            questions = (tool_input or {}).get("questions") if isinstance(tool_input, dict) else None
+            if not isinstance(questions, list) or not questions:
+                return PermissionResultDeny(message="提问参数无效，请直接在回复中说明需要澄清的问题")
+            req = {"reqId": req_id, "kind": "question", "name": tool_name,
+                   "questions": questions[:4]}
+            if not write_request(req):
+                return PermissionResultDeny(message="无法写入问答请求")
+            emit_line("QUESTION:", {"reqId": req_id, "questions": questions[:4]})
+            ans = await wait_file("answer.json")
+            if ans and isinstance(ans.get("answers"), dict) and ans["answers"] and not ans.get("cancel"):
+                cleaned = {str(k): str(v) for k, v in ans["answers"].items() if str(v).strip()}
+                if cleaned:
+                    return PermissionResultAllow(
+                        updated_input={**(tool_input if isinstance(tool_input, dict) else {}),
+                                       "answers": cleaned})
+            return PermissionResultDeny(message="用户已跳过提问，请按已有上下文继续，不要重复提问。")
+
         if low == "exitplanmode" and plan_mode:
             plan = read_plan(tool_input, plan_ref)[:6000]
             req = {"reqId": req_id, "kind": "plan", "name": tool_name, "plan": plan}
@@ -151,10 +173,7 @@ def make_approval(ctrl_dir, req_id, plan_mode=False, plan_ref=None):
             return PermissionResultDeny(
                 message="用户已拒绝该计划并结束本轮规划，请停止调用工具，等待用户在下一轮给出新要求。")
 
-        if plan_mode and low == "askuserquestion":
-            return PermissionResultDeny(message="网页端不支持交互提问，请直接调用 ExitPlanMode 提交计划后结束本轮")
-
-        if any(h in low for h in READ_HINTS):
+        if any(h in low for h in READ_HINTS) or auto_allow:
             return PermissionResultAllow()
 
         if plan_mode:
@@ -186,15 +205,18 @@ async def attempt(model, prompt, resume, workdir, fork_session=False,
     """
     is_plan = mode == "plan" and bool(ctrl_dir and req_id)
     approve = perm_mode == "approve" and bool(ctrl_dir and req_id)
+    auto_allow = not (approve or is_plan) and bool(ctrl_dir and req_id)
     plan_ref = {}
     if is_plan:
         prompt += ("\n\n[当前为 Plan 模式：只做只读调研，不要修改工作目录中的任何文件；"
-                   "方案请写入计划文件并调用 ExitPlanMode 提交，提交后直接结束本轮，不要提问。]")
+                   "需要澄清时可用 AskUserQuestion 提问；方案请写入计划文件并调用 ExitPlanMode 提交，"
+                   "提交后直接结束本轮。]")
     options = CodeBuddyAgentOptions(
         model=model,
-        permission_mode="plan" if is_plan else ("default" if approve else "bypassPermissions"),
-        can_use_tool=make_approval(ctrl_dir, req_id, plan_mode=is_plan, plan_ref=plan_ref)
-        if (approve or is_plan) else None,
+        permission_mode="plan" if is_plan else "default" if (approve or auto_allow) else "bypassPermissions",
+        can_use_tool=make_approval(ctrl_dir, req_id, plan_mode=is_plan, plan_ref=plan_ref,
+                                   auto_allow=auto_allow)
+        if (approve or is_plan or auto_allow) else None,
         env={
             "HOME": "/home/zht/webapp/data/codebuddy-home",
             "CODEBUDDY_INTERNET_ENVIRONMENT": "internal",
