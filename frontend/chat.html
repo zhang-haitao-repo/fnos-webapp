@@ -698,6 +698,30 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
   body.chat-page .welcome-card h2{font-size:20px}
   body.chat-page .welcome-grid{grid-template-columns:1fr}
 }
+
+/* ============================================================
+   v4 手机端适配：单行顶栏、单行底栏、更大的终端可视区
+   ============================================================ */
+@media(max-width:640px){
+  body.chat-page .chat-head{flex-wrap:nowrap;height:48px;min-height:48px;padding:0 10px;gap:8px}
+  body.chat-page .chat-head h1{font-size:13px;white-space:nowrap}
+  body.chat-page .chat-actions{gap:5px;flex-wrap:nowrap;min-width:0}
+  body.chat-page .chat-actions .btn span{display:none}
+  body.chat-page .chat-actions .btn{width:36px;min-width:36px;min-height:36px;padding:0}
+  body.chat-page .model-pill{height:36px;min-height:36px;max-width:132px;padding:0 8px;overflow:hidden;font-size:11px}
+  body.chat-page .model-pill .caret{flex:none}
+  body.chat-page #mode-label{max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body.chat-page .chat-log{padding:14px 12px 20px;gap:16px}
+  body.chat-page .ctx-bar{flex-wrap:nowrap;gap:10px;white-space:nowrap;overflow:hidden;font-size:10px;padding:0 12px 7px}
+  body.chat-page .ctx-bar .ctx-meter{width:30px}
+  body.chat-page .welcome-card{padding:16px 0}
+  body.chat-page .side-panel{height:56dvh}
+  body.chat-page .side-panel .pane-head{min-height:34px;padding:4px 8px}
+  body.chat-page .side-panel .pane-title{display:none}
+  body.chat-page .side-panel .btn.mini{min-height:34px;padding:4px 8px}
+  body.chat-page .term-keys{padding:4px;gap:4px}
+  body.chat-page .term-keys button{min-height:36px;min-width:36px;flex:1}
+}
 </style>
 </head>
 <body class="chat-page">
@@ -716,7 +740,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
         </div>
       </div>
       <button class="btn" id="sessions-btn" onclick="toggleSessions()" title="显示/隐藏会话侧栏"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-panel-left"/></svg><span>会话</span></button>
-      <button class="btn" onclick="clearChat()"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-square-pen"/></svg><span>新对话</span></button>
+      <button class="btn" onclick="clearChat()" title="新对话"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-square-pen"/></svg><span>新对话</span></button>
       <div style="position:relative">
         <button class="btn icon-only" id="more-btn" onclick="toggleMoreMenu()" title="更多" aria-haspopup="true" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="/static/assets/icons.svg#i-more-horizontal"/></svg></button>
         <div class="more-menu" id="more-menu">
@@ -1263,25 +1287,30 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
 
   // ---------- 对话历史（localStorage 缓存 + 服务端持久化） ----------
   // 历史 key 用后端 ai_chats 的 sid（等于 SDK 真实 UUID）；无 sid 的临时会话用 'draft'。
-  var msgs=[],abortCtrl=null,activeBubble=null,curSid='draft',sessions=[],ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0};
+  var msgs=[],abortCtrl=null,activeBubble=null,curSid='draft',sessions=[],ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0,v:2};
   var permMode='bypass',branchInfo=null,syncTimer=null,streamNode=null,streamRAF=0,pendingSwitch=null,activePlanHead=null;
   function histKey(sid){return 'chat_history_v2_'+(sid||'draft');}
-  function ctxKey(sid){return 'chat_ctx_v2_'+(sid||'draft');}
+  function ctxKey(sid){return 'chat_ctx_v3_'+(sid||'draft');}
   function loadMsgs(sid){try{return JSON.parse(localStorage.getItem(histKey(sid))||'[]');}catch(e){return [];}}
   function loadCtx(sid){
     var c=null;
     try{c=JSON.parse(localStorage.getItem(ctxKey(sid))||'null');}catch(e){}
-    if(!c)for(var i=0;i<sessions.length;i++)if(sessions[i].sid===sid){c={tok:sessions[i].tokens,cost:sessions[i].cost};break;}
-    var tot={tok:Number(c&&c.tok)||0,cost:Number(c&&c.cost)||0,
-             cur:Number(c&&c.cur)||0,hit:Number(c&&c.hit)||0,cached:Number(c&&c.cached)||0,
-             lastUsage:c&&c.lastUsage||null,lastCost:Number(c&&c.lastCost)||0};
-    // 旧版缓存没有 lastUsage：用最近一条 usage 作为差值基准
-    if(!tot.lastUsage){
-      var saved=loadMsgs(sid);
-      for(var j=saved.length-1;j>=0;j--){var u=saved[j]&&saved[j].usage;if(u){
-        tot.lastUsage=usageSnap(u);tot.cur=turnInputTokens(u);tot.hit=turnCacheHit(u);
-        tot.cached=(u&&u.cache_read_input_tokens)||0;break;
-      }}
+    if(c&&c.v===2)return {tok:Number(c.tok)||0,cost:Number(c.cost)||0,cur:Number(c.cur)||0,
+      hit:Number(c.hit)||0,cached:Number(c.cached)||0,lastUsage:c.lastUsage||null,lastCost:Number(c.lastCost)||0};
+    var saved=loadMsgs(sid);
+    if(saved.length){var tot=recomputeCtxFromMsgs(saved);try{localStorage.setItem(ctxKey(sid),JSON.stringify(tot));}catch(e){}return tot;}
+    return {tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0};
+  }
+  function recomputeCtxFromMsgs(list){
+    var tot={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0,v:2},prev=null;
+    for(var i=0;i<list.length;i++){
+      var m=list[i];if(!m||!m.usage)continue;
+      var d=usageDelta(m.usage,prev);
+      prev=usageSnap(m.usage);
+      var inp=d.input_tokens+d.cache_read_input_tokens+d.cache_creation_input_tokens;
+      tot.tok+=inp+d.output_tokens;
+      tot.cur=inp;tot.hit=inp?d.cache_read_input_tokens/inp:0;tot.cached=d.cache_read_input_tokens;
+      tot.lastUsage=prev;tot.cost+=Number(m.cost||0);
     }
     return tot;
   }
@@ -1306,7 +1335,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
     return inp?Math.min(1,(u.cache_read_input_tokens||0)/inp):0;
   }
   function saveCtx(){
-    try{localStorage.setItem(ctxKey(curSid),JSON.stringify(ctxTotals));}catch(e){}
+    ctxTotals.v=2;try{localStorage.setItem(ctxKey(curSid),JSON.stringify(ctxTotals));}catch(e){}
     if(curSid!=='draft')fetch('/api/ai/chats/usage',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({sid:curSid,tokens:ctxTotals.tok,cost:ctxTotals.cost})}).catch(function(){});
     updateCtxBar();
@@ -1351,7 +1380,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
       '（'+selectedModel+'，'+(CTX_WINDOWS[selectedModel]?'模型窗口':'CLI 默认估算窗口')+'）';
     var cache=document.getElementById('ctx-cache');
     var hit=Math.round((ctxTotals.hit||0)*100);
-    cache.textContent=cur?('缓存 '+hit+'%'):'缓存 —';
+    cache.textContent=cur?('缓存 '+hit+'%'):'';
     cache.title=cur?('最近一轮缓存命中率 '+hit+'%：命中 '+(ctxTotals.cached||0).toLocaleString()+
       ' / 输入 '+cur.toLocaleString()+' tokens，越高越省'):'首轮响应后显示缓存命中率';
   }
@@ -1492,9 +1521,13 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
   }
   function renderHistory(){
     log.innerHTML='';
+    var prevU=null;
     msgs.forEach(function(m,i){
       var b=addMessage(m.role,m.text,m.ts,true,i);
-      attachMeta(b,m);
+      if(m&&m.usage){
+        var d=usageDelta(m.usage,prevU);prevU=usageSnap(m.usage);
+        attachMeta(b,{usage:d,cost:m.cost,ttfb:m.ttfb,model:m.model,duration_ms:m.duration_ms,toolCount:m.toolCount});
+      }
       makeActions(b,m.text,i);
     });
     followBottom=true;scroll(true);
@@ -1523,7 +1556,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
   window.newSession=function(){
     if(busy)return;
     fetch('/api/ai/chats/new',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(){
-      curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0};try{localStorage.removeItem(histKey('draft'));localStorage.removeItem(ctxKey('draft'));}catch(e){}
+      curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0,v:2};try{localStorage.removeItem(histKey('draft'));localStorage.removeItem(ctxKey('draft'));}catch(e){}
       updateCtxBar();branchInfo=null;
       log.innerHTML='';clearPreviews();
       followBottom=true;showEmptyHint();scroll(true);
@@ -2037,7 +2070,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
         body:JSON.stringify({sid:s.sid})}).then(function(d){
           if(!d.ok)throw new Error(d.error||'切换失败');
           var saved=(md&&md.messages&&md.messages.length)?md.messages:loadMsgs(s.sid);
-          curSid=s.sid;msgs=saved;ctxTotals=loadCtx(s.sid);saveCtx();
+          curSid=s.sid;msgs=saved;ctxTotals=recomputeCtxFromMsgs(saved);saveCtx();
           try{localStorage.setItem(histKey(curSid),JSON.stringify(msgs.slice(-100)));}catch(e){}
           renderHistory();if(!msgs.length)showEmptyHint();
           renderSessions();closeMobileSessions();
@@ -2059,7 +2092,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
       .then(function(){
         try{localStorage.removeItem(histKey(s.sid));localStorage.removeItem(ctxKey(s.sid));}catch(e){}
         sessions=sessions.filter(function(x){return x.sid!==s.sid;});
-        if(s.sid===curSid){curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0};log.innerHTML='';showEmptyHint();updateCtxBar();}
+        if(s.sid===curSid){curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0,v:2};log.innerHTML='';showEmptyHint();updateCtxBar();}
         renderSessions();
       }).catch(function(e){showToast('删除会话失败：'+e.message,true);});
   }
@@ -2082,8 +2115,8 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
         var legacy=localStorage.getItem('chat_history_v1');
         if(legacy&&!loadMsgs(curSid).length){localStorage.setItem(histKey(curSid),legacy);localStorage.removeItem('chat_history_v1');}
       }catch(e){}
-      ctxTotals=loadCtx(curSid);
       var local=loadMsgs(curSid);
+      ctxTotals=recomputeCtxFromMsgs(local);
       if(!active){msgs=local;if(local.length)renderHistory();else showEmptyHint();updateCtxBar();return;}
       return apiFetch('/api/ai/chats/messages?sid='+encodeURIComponent(curSid)).then(function(md){
         var server=(md&&md.messages)||[];
@@ -2091,9 +2124,10 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
           msgs=server;
           try{localStorage.setItem(histKey(curSid),JSON.stringify(server.slice(-100)));}catch(e){}
         }else msgs=local;
+        ctxTotals=recomputeCtxFromMsgs(msgs);saveCtx();
         renderHistory();if(!msgs.length)showEmptyHint();updateCtxBar();
       }).catch(function(e){
-        msgs=local;renderHistory();if(!msgs.length)showEmptyHint();updateCtxBar();
+        msgs=local;ctxTotals=recomputeCtxFromMsgs(msgs);saveCtx();renderHistory();if(!msgs.length)showEmptyHint();updateCtxBar();
         showToast('加载会话消息失败，已显示本地缓存：'+e.message,true);
       });
     }).catch(function(e){
