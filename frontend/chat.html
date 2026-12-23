@@ -656,6 +656,13 @@ body.chat-page .deco-glyph{font-family:var(--mono);font-size:12px;opacity:.7}
 .more-menu button.on .icon{color:var(--state-warn)}
 .more-menu .icon{width:14px;height:14px}
 
+/* 聚焦态：去掉 textarea 内层粗白框，只保留外层容器聚焦高亮 */
+body.chat-page .chat-bar textarea:focus-visible{outline:none!important;outline-offset:0!important}
+body.chat-page .chat-bar:focus-within{border-color:rgba(127,211,166,.5);box-shadow:0 0 0 2px rgba(127,211,166,.12)}
+body.chat-page .sd-search:focus-visible,body.chat-page .file-search:focus-visible,
+body.chat-page .q-custom:focus-visible,body.chat-page .msg-edit:focus-visible,
+body.chat-page .modal input:focus-visible{outline:1px solid rgba(127,211,166,.45)!important;outline-offset:0!important}
+
 /* 微交互：150–250ms，克制不抢戏 */
 @keyframes chat-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 body.chat-page .chat-log .msg{animation:chat-enter .2s ease-out both}
