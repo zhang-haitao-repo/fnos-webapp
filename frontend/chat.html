@@ -732,6 +732,17 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
   body.chat-page .side-panel.term-full .term-wrap{margin:8px}
   body.chat-page #term-full-btn{min-height:36px}
 }
+
+/* 工具命令预览与折叠分组 */
+body.chat-page .tool-preview{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:var(--faint);font-family:var(--mono);font-size:10.5px;margin-left:4px}
+body.chat-page .tool-group{margin:9px 0 0;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+body.chat-page .tool-group>summary{display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;
+  padding:7px 11px;font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+body.chat-page .tool-group>summary::-webkit-details-marker{display:none}
+body.chat-page .tool-group>summary::before{content:'▸ ';opacity:.6}
+body.chat-page .tool-group[open]>summary::before{content:'▾ '}
+body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
 </style>
 </head>
 <body class="chat-page">
@@ -1264,19 +1275,27 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
     });
     container.appendChild(box);
   }
+  function toolPreview(input){
+    try{
+      var o=typeof input==='string'?JSON.parse(input):(input||{});
+      var v=o.command||o.file_path||o.path||o.query||o.pattern||o.url||'';
+      return String(v).replace(/\s+/g,' ').trim().slice(0,80);
+    }catch(e){return '';}
+  }
   function addTool(bubble,type,name,data){
     var box=bubble.querySelector('.tools'),isStart=type==='tool',isErr=type==='toolresult'&&data.is_error;
     var d,sum,body,label=toolLabel(name),i;
     if(isStart){
       d=document.createElement('details');d.className='tool-step running';d.open=false;d.title=name||'tool';
       sum=document.createElement('summary');
-      sum.innerHTML='<span class="tool-progress"></span>'+toolIcon(name)+'<span>'+escHtml(label)+'</span><span class="tool-tag">运行中</span>';
+      var inp=data&&data.input,pv=toolPreview(inp);
+      sum.innerHTML='<span class="tool-progress"></span>'+toolIcon(name)+'<span>'+escHtml(label)+'</span>'+
+        (pv?'<span class="tool-preview">'+escHtml(pv)+'</span>':'')+'<span class="tool-tag">运行中</span>';
       body=document.createElement('pre');
-      var inp=data&&data.input;
       body.textContent=typeof inp==='string'?inp:JSON.stringify(inp||data,null,2);
       d.appendChild(sum);d.appendChild(body);box.appendChild(d);
       if(!bubble._pending)bubble._pending=[];
-      bubble._pending.push({d:d,sum:sum,body:body,name:name,done:false});
+      bubble._pending.push({d:d,sum:sum,body:body,name:name,done:false,pv:pv});
     }else{
       var pend=bubble._pending||[],hit=null;
       for(i=pend.length-1;i>=0;i--){if(pend[i].name===name&&!pend[i].done){hit=pend[i];hit.done=true;break;}}
@@ -1288,11 +1307,24 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
       }
       d.className='tool-step '+(isErr?'error':'done');
       d.open=!!isErr;
-      sum.innerHTML=(isErr?iconSvg('x'):iconSvg('check'))+toolIcon(name)+'<span>'+escHtml(label)+'</span>'+(isErr?'<span class="tool-tag">错误</span>':'');
+      var pv2=hit?hit.pv:(toolPreview(data&&data.input));
+      sum.innerHTML=(isErr?iconSvg('x'):iconSvg('check'))+toolIcon(name)+'<span>'+escHtml(label)+'</span>'+
+        (pv2?'<span class="tool-preview">'+escHtml(pv2)+'</span>':'')+(isErr?'<span class="tool-tag">错误</span>':'');
       body.innerHTML='';
       renderDiff(body,data.content);
     }
     scroll();
+  }
+  function groupToolSteps(bubble){
+    var box=bubble&&bubble.querySelector('.tools');if(!box||box.querySelector('.tool-group'))return;
+    var steps=[].slice.call(box.querySelectorAll('.tool-step'));
+    if(steps.length<=3)return;
+    var g=document.createElement('details');g.className='tool-group';
+    var sm=document.createElement('summary');
+    sm.innerHTML=iconSvg('terminal')+'<span>执行了 '+steps.length+' 个工具</span>';
+    g.appendChild(sm);
+    steps.forEach(function(st){g.appendChild(st);});
+    box.appendChild(g);
   }
 
   // ---------- 对话历史（localStorage 缓存 + 服务端持久化） ----------
@@ -1803,6 +1835,7 @@ body.chat-page .welcome-item .w-desc{font-size:11.5px;color:var(--faint)}
       msgs.push(rec);
       saveMsgs();makeActions(bubble,raw,aiIdx);
       markSessionStatus(sawError?'failed':'');
+      groupToolSteps(bubble);
       scroll();input.focus();
       }catch(err){
         console.error('chat finish error:',err);
