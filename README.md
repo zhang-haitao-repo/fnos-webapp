@@ -15,15 +15,11 @@
 
 ## 界面预览
 
-| 首页桌面端 | 首页移动端 |
-| :---: | :---: |
-| ![首页桌面端](docs/images/home-desktop.png) | ![首页移动端](docs/images/home-mobile.png) |
+登录后的 `/chat` 工作台：左侧多会话与真分支，中间流式对话与工具审批，右侧文件树与持久终端。
 
-| AI 工作台桌面端 | AI 工作台移动端 |
+| 桌面端 | 移动端 |
 | :---: | :---: |
 | ![AI 工作台桌面端](docs/images/chat-desktop.png) | ![AI 工作台移动端](docs/images/chat-mobile.png) |
-
----
 
 ## 为什么做这个
 
@@ -33,7 +29,102 @@
 2. **零构建部署**：后端单文件 HTTP 服务 + 原生前端，改完静态文件刷新即生效
 3. **完整的 Agent 工作台**：聊天、真分支、工具审批、持久 PTY、文件树与 `@` 引用在同一页面联动
 
----
+## 系统架构
+
+### 总体架构
+
+浏览器请求经 Tailscale Funnel 转发到 `backend/server.py`，由它统一处理认证、API、SSE 流与权限；AI 请求派发到隔离虚拟环境中的 worker，终端与文件操作则直接作用于本机资源。
+
+![系统总体架构](docs/images/arch-system.png)
+
+### AI 请求与流式输出
+
+`include_partial_messages` 逐 delta flush 输出 THINK/TEXT，首字早于 RESULT 到达；工具需审批时通过 `/api/ai/permission` 回传决策；停止按钮会杀掉后端进程树并释放信号量。
+
+![AI 请求与流式输出时序](docs/images/arch-stream.png)
+
+### 认证与角色流转
+
+访客通过邮箱验证码或密码登录获得 HttpOnly Cookie，再按 `admin_emails` / `owner_email` 白名单逐级提升权限；密码使用 PBKDF2 加盐哈希，认证接口有 IP 速率限制。
+
+![认证与角色流转](docs/images/arch-auth.png)
+
+<details>
+<summary>查看架构图 Mermaid 源码（便于修改后重新生成）</summary>
+
+```mermaid
+flowchart LR
+  subgraph Browser[浏览器]
+    HOME[index.html 个人主页]
+    CHAT[chat.html AI工作台]
+    ADMIN[admin.html 管理页]
+  end
+  FUNNEL[Tailscale Funnel HTTPS 443]
+  subgraph Backend[backend/server.py Python标准库]
+    AUTH[认证与会话]
+    API[JSON API路由]
+    SSE[SSE实时流 回流浏览器]
+    PERM[权限与审批]
+  end
+  subgraph AIEnv[隔离AI环境]
+    VENV[codebuddy-venv]
+    SDK[codebuddy-agent-sdk]
+  end
+  subgraph Local[本机资源]
+    PTY[bash PTY 持久终端]
+    FS[文件系统 受控读写]
+    DB[auth.db SQLite]
+  end
+  HOME --> FUNNEL
+  CHAT --> FUNNEL
+  ADMIN --> FUNNEL
+  FUNNEL --> AUTH
+  AUTH --> API
+  AUTH --> SSE
+  API --> PERM
+  API --> VENV
+  VENV --> SDK
+  API --> PTY
+  API --> FS
+  API --> DB
+```
+
+```mermaid
+sequenceDiagram
+  participant U as 浏览器
+  participant S as server.py
+  participant W as ai_worker.py
+  participant SDK as agent-sdk
+  U->>S: POST /api/ai/chat
+  S->>S: 校验Cookie与信号量排队
+  S->>W: 派发请求
+  W->>SDK: 流式调用
+  loop 逐delta
+    SDK-->>W: THINK与TEXT增量
+    W-->>S: delta flush
+    S-->>U: SSE实时上屏
+  end
+  alt 工具需审批
+    S-->>U: 审批卡片
+    U-->>S: /api/ai/permission
+    S-->>W: 决策回传
+  end
+  SDK-->>W: RESULT用量
+  W-->>S: 完成
+  S-->>U: SSE result
+```
+
+```mermaid
+flowchart LR
+  VISIT[访客] -->|邮箱验证码或密码| AUTH[fnauth_session Cookie]
+  AUTH --> USER[注册用户]
+  USER -->|加入admin_emails| ADMIN[管理员]
+  ADMIN -->|owner_email| OWNER[主管理员]
+  AUTH --> DB[auth.db PBKDF2]
+  AUTH --> LIMIT[attempts限流表]
+```
+
+</details>
 
 ## 特性一览
 
@@ -45,8 +136,6 @@
 | **文件管理** | 懒加载目录树、只读预览、路径搜索、绝对路径复制、路径 chip 点击直达 |
 | **认证权限** | 邮箱验证码/密码登录、HttpOnly Cookie、PBKDF2 加盐、IP 限流、四级角色权限 |
 | **运维** | systemd 常驻、Funnel 守护脚本、按天滚动日志、AI 用量与会话落 SQLite |
-
----
 
 ## 核心能力
 
@@ -80,86 +169,6 @@
 
 扁平深色工作台风格，单一强调色 + 24×24 线性 SVG 图标集，桌面三栏 / 手机端单栏 + 底部抽屉，浏览器刷新即用，无需安装客户端。
 
----
-
-## 系统架构
-
-```mermaid
-flowchart TB
-  subgraph Client["浏览器"]
-    HOME["index.html<br/>个人主页"]
-    CHAT["chat.html<br/>AI 聊天 + Shell + 文件"]
-    ADMIN["admin.html<br/>管理页"]
-  end
-  subgraph Net["公网入口"]
-    FUNNEL["Tailscale Funnel<br/>HTTPS 443 → 127.0.0.1:8080"]
-  end
-  subgraph Server["backend/server.py · Python 标准库"]
-    AUTH["认证与会话<br/>Cookie / PBKDF2 / IP 限流"]
-    API["JSON API 路由<br/>AI / Files / Admin / Auth"]
-    SSE["SSE 流<br/>AI token · Terminal · 通知"]
-    PERM["权限决策<br/>审批卡片 / 角色校验"]
-  end
-  subgraph Worker["隔离 AI 环境"]
-    VENV["codebuddy-venv<br/>codebuddy-agent-sdk"]
-    CLI["CodeBuddy CLI<br/>独立 HOME + token 同步"]
-  end
-  subgraph Host["本机资源"]
-    PTY["bash PTY<br/>持久 Shell"]
-    FS["文件系统<br/>只读浏览 + 受控上传"]
-    DB[("data/auth.db<br/>SQLite: 会话/消息/用量")]
-  end
-  HOME & CHAT & ADMIN --> FUNNEL --> AUTH --> API & SSE
-  API --> PERM
-  API --> VENV --> CLI
-  API --> PTY
-  API --> FS
-  API & SSE --> DB
-  SSE -.流式 delta.-> CHAT
-```
-
-### AI 请求与流式输出
-
-```mermaid
-sequenceDiagram
-  participant U as 浏览器 chat.html
-  participant S as server.py
-  participant W as ai_worker.py (隔离 venv)
-  participant SDK as codebuddy-agent-sdk
-  U->>S: POST /api/ai/chat (prompt + imageIds + model)
-  S->>S: 校验 Cookie / 角色 / 信号量排队
-  S->>W: 派发请求
-  W->>SDK: 流式调用 (include_partial_messages)
-  loop 逐 delta
-    SDK-->>W: THINK / TEXT 增量
-    W-->>S: delta flush
-    S-->>U: SSE data (实时上屏)
-  end
-  alt 工具需审批
-    S-->>U: 审批卡片 (写文件/执行命令)
-    U-->>S: /api/ai/permission 允许/拒绝
-    S-->>W: 决策回传
-  end
-  SDK-->>W: RESULT (usage / credits)
-  W-->>S: 完成
-  S-->>U: SSE result + 用量更新
-  Note over S,U: 停止按钮 → 杀进程树 + 释放信号量 + 发 fallback(reset=true)
-```
-
-### 认证与角色
-
-```mermaid
-flowchart LR
-  VISIT["访客"] -->|邮箱验证码 / 密码| AUTH["fnauth_session<br/>HttpOnly Cookie"]
-  AUTH --> USER["注册用户"]
-  USER -->|加入 admin_emails| ADMIN["管理员<br/>/chat + /admin"]
-  ADMIN -->|owner_email| OWNER["主管理员<br/>+ 交互式 Shell"]
-  AUTH -.PBKDF2 加盐哈希.-> DB[("auth.db")]
-  AUTH -.IP 速率限制.-> LIMIT["attempts 表"]
-```
-
----
-
 ## 目录结构
 
 ```
@@ -182,7 +191,7 @@ webapp/
 │   └── config.json         # 真实配置（SMTP / 管理员白名单，不入库）
 ├── data/                   # SQLite、上传、AI 控制目录与隔离环境（不入库）
 ├── logs/                   # access / error / ai 日志（不入库，保留 14 天）
-├── docs/images/            # README 界面截图
+├── docs/images/            # README 界面截图与架构图
 ├── scripts/
 │   ├── deploy.sh           # 部署 / 重启
 │   └── ensure-funnel.sh    # Tailscale Funnel 状态守护
@@ -190,8 +199,6 @@ webapp/
 ```
 
 前后端通过 JSON API 与 SSE 流通信；页面由后端同源托管，复用登录 Cookie。
-
----
 
 ## 主要 API
 
@@ -204,8 +211,6 @@ webapp/
 | `/api/ai/shell/stream` | 持久终端单连接 SSE 流 |
 | `/api/ai/files` · `/api/ai/upload` | 目录树浏览与受控文件上传 |
 | `/api/admin/*` | 管理员管理、日志查看 |
-
----
 
 ## 飞牛 NAS 部署
 
@@ -271,8 +276,6 @@ tailscale funnel --bg --https=443 8080
 ### 5. 登录使用
 
 首页邮箱验证码注册 / 密码登录；在 `config.json` 中把邮箱加入 `admin_emails` 后即可访问 `/chat` 与 `/admin`。`owner_email` 为主管理员，额外拥有 Shell 权限与管理能力。
-
----
 
 ## 角色与权限
 
