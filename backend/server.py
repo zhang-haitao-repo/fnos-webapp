@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """fnOS personal site + email-code auth. Stdlib only."""
-import os, re, json, time, secrets, hashlib, hmac, sqlite3, smtplib, subprocess, threading, select, signal, pty, fcntl, termios, struct, errno, shutil, codecs
+import os, re, json, time, tempfile, secrets, hashlib, hmac, sqlite3, smtplib, subprocess, threading, select, signal, pty, fcntl, termios, struct, errno, shutil, codecs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
 from email.mime.text import MIMEText
@@ -90,7 +90,7 @@ def load_auto_compact_window():
 AI_PY = "/home/zht/webapp/data/codebuddy-venv/bin/python"
 AI_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ai_worker.py")
 AI_SEMAPHORE = threading.Semaphore(1)
-AI_TIMEOUT = 180
+AI_TIMEOUT = 600          # 长任务上限 10 分钟，避免被过早截断
 AI_QUEUE_TIMEOUT = 150          # 排队等待上限（秒）
 AI_SSE_PING = 15                # SSE 心跳间隔，防止代理静默断流
 AI_WORKDIR = "/home/zht/codebuddy-work"
@@ -1277,10 +1277,11 @@ class H(BaseHTTPRequestHandler):
                 "prefix": prefix, "perm_mode": perm_mode, "mode": mode,
                 "ctrl_dir": ctrl_dir, "req_id": req_id,
             }, ensure_ascii=False)
+            err_file = tempfile.TemporaryFile(mode="w+b")
             try:
                 proc = subprocess.Popen(
                     [AI_PY, AI_WORKER],
-                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err_file,
                     bufsize=0, start_new_session=True,
                 )
             except Exception as exc:
@@ -1414,9 +1415,22 @@ class H(BaseHTTPRequestHandler):
                 handle_line(pending.decode("utf-8", "replace").rstrip("\r"))
             if not getattr(self, "_sse_broken", False):
                 if not saw_result:
-                    self.sse({"type": "error", "message": "AI 未返回结果，请稍后重试", "code": "NO_RESULT"})
+                    err_file.seek(0)
+                    tail = err_file.read(4000).decode("utf-8", "replace").strip()
+                    tail = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", tail)
+                    reason = tail.splitlines()[-1][:240] if tail else ""
+                    applog.log_error("AI worker no result | sid=%s | rc=%s | stderr=%s",
+                                     sid, proc.poll(), tail[-1200:])
+                    msg = "AI 未返回结果，请稍后重试"
+                    if reason:
+                        msg += "（" + reason + "）"
+                    self.sse({"type": "error", "message": msg, "code": "NO_RESULT"})
                 self.sse({"type": "done"})
         finally:
+            try:
+                err_file.close()
+            except Exception:
+                pass
             if timer:
                 timer.cancel()
             if proc and proc.poll() is None:
