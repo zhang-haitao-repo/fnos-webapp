@@ -263,6 +263,13 @@
 .mention-pop.on{display:block}
 .mention-opt{display:block;width:100%;text-align:left;border:0;background:none;color:var(--txt);font-family:var(--mono);font-size:12px;padding:8px 10px;border-radius:6px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mention-opt:hover{background:rgba(127,216,164,.12);color:var(--signal)}
+.cmd-pop{width:min(420px,88vw);max-height:290px;padding:6px}
+.cmd-opt{display:flex;align-items:baseline;gap:10px;width:100%;text-align:left;border:0;background:none;color:var(--txt);font-family:inherit;padding:7px 10px;border-radius:7px;cursor:pointer}
+.cmd-opt:hover,.cmd-opt.active{background:rgba(127,216,164,.12)}
+.cmd-opt .cmd-name{font-family:var(--mono);font-size:12.5px;font-weight:600;color:var(--signal);white-space:nowrap}
+.cmd-opt .cmd-desc{font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmd-opt .cmd-hint{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--faint);white-space:nowrap}
+.cmd-foot{padding:5px 10px 3px;margin-top:3px;border-top:1px solid var(--line);font-size:10px;color:var(--faint)}
 .perm-card{margin-top:9px;padding:9px 11px;border:1px solid rgba(251,191,36,.45);border-radius:8px;background:var(--state-warn-bg);font-size:12px}
 .perm-card .perm-head{font-family:var(--mono);color:var(--state-warn);margin-bottom:5px}
 .perm-card pre{margin:0 0 8px;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre-wrap;word-break:break-all;max-height:120px;overflow:auto}
@@ -797,6 +804,7 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
       <div class="chat-bar" style="position:relative">
         <input type="file" id="file" multiple hidden>
         <div class="mention-pop" id="mention-pop"></div>
+        <div class="mention-pop cmd-pop" id="cmd-pop"></div>
         <div class="attach-wrap">
           <button class="btn attach" id="attach" onclick="toggleAttachMenu()" title="添加附件">＋</button>
           <div class="attach-menu" id="attach-menu">
@@ -855,7 +863,7 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
       </div>
     </aside>
   </div>
-  <p class="chat-note">@ 引用文件 · /help 查看命令</p>
+  <p class="chat-note">@ 引用文件 · 输入 / 查看命令（/compact 压缩上下文）</p>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="modal-mask" id="file-modal" onclick="if(event.target===this)closeModal()">
@@ -1697,12 +1705,68 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
   var composing=false;
   input.addEventListener('compositionstart',function(){composing=true;});
   input.addEventListener('compositionend',function(){setTimeout(function(){composing=false;},0);});
-  input.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!composing){e.preventDefault();sendChat();}});
+  input.addEventListener('keydown',function(e){
+    if(handleCmdKey(e))return;
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!composing){e.preventDefault();sendChat();}
+  });
   input.addEventListener('input',autoGrow);
 
   function localMsg(text){
     var el=addMessage('ai',text,Date.now(),true); // addMessage 已做 mdRender
     scroll();return el;
+  }
+  // ---------- 斜杠命令 ----------
+  var COMMANDS=[
+    {name:'compact',hint:'[聚焦说明]',desc:'压缩当前会话上下文，减少 token 占用'},
+    {name:'help',desc:'显示所有可用命令'},
+    {name:'status',desc:'查看模型、模式与会话状态'},
+    {name:'cost',desc:'查看本会话 token、费用与缓存命中'},
+    {name:'clear',desc:'清空当前对话并开始新会话'},
+    {name:'new',desc:'新建对话（同 /clear）'},
+    {name:'model',desc:'打开模型选择菜单'},
+    {name:'mode',desc:'切换 Build / Plan 模式'},
+    {name:'perm',desc:'切换宽松 / 审批权限模式'}
+  ];
+  function runCompactCmd(args){
+    if(busy){localMsg('当前回复尚未结束，请等待完成后再执行 `/compact`。');return;}
+    if(!curSid||isLocalSid(curSid)){localMsg('当前会话尚未初始化，请先发送至少一条消息，再执行 `/compact`。');return;}
+    sendPrompt('/compact'+(args?' '+args:''),false,[],[],null,{compact:true});
+  }
+  function runSlashCommand(text){
+    var s=text.trim(),cmd=s.split(/\s+/)[0].toLowerCase(),args=s.slice(cmd.length).trim();
+    if(cmd==='/compact'){
+      runCompactCmd(args);
+    }else if(cmd==='/help'){
+      localMsg('**可用命令**（输入 `/` 可弹出补全）\n\n'+
+        '- `/compact [聚焦说明]` 压缩当前会话上下文，减少 token 占用\n'+
+        '- `/status` 查看模型、模式与会话状态\n'+
+        '- `/cost` 查看 token / 费用 / 缓存命中\n'+
+        '- `/clear` · `/new` 清空当前对话并开始新会话\n'+
+        '- `/model` 打开模型选择菜单\n'+
+        '- `/mode` 切换 Build / Plan 模式\n'+
+        '- `/perm` 切换宽松 / 审批权限模式\n'+
+        '- `/help` 显示本帮助\n\n顶部可切换模型与模式；普通消息直接发送即可。');
+    }else if(cmd==='/clear'||cmd==='/new'){
+      clearChat();
+    }else if(cmd==='/status'){
+      var lab=document.getElementById('model-label');
+      localMsg('**状态**\n\n- 选择模型：'+selectedModel+'\n- 当前显示：'+(lab?lab.textContent.trim():'未知')+'\n- 模式：'+(chatMode==='plan'?'Plan（只读规划）':'Build（直接执行）')+'\n- 权限：'+(permMode==='approve'?'审批':'宽松')+'\n- 会话：'+(curSid||'draft')+'\n- 消息数：'+msgs.length+'\n- 自动压缩阈值：'+compactAt(selectedModel).toLocaleString()+' tok\n- 当前运行中：'+(busy?'是':'否'));
+    }else if(cmd==='/cost'){
+      var win=ctxWindowFor(selectedModel),cur=ctxTotals.cur||0,pct=Math.min(100,Math.round(cur/win*100));
+      localMsg('**本会话用量**\n\n- 累计 token：'+ctxTotals.tok.toLocaleString()+
+        '\n- 累计费用：$'+Number(ctxTotals.cost||0).toFixed(3)+
+        '\n- 当前上下文：'+cur.toLocaleString()+' / '+win.toLocaleString()+'（'+pct+'%）'+
+        '\n- 自动压缩阈值：'+compactAt(selectedModel).toLocaleString()+' tok（'+(AUTO_COMPACT_PCT*100)+'%）'+
+        '\n- 最近一轮缓存命中：'+Math.round((ctxTotals.hit||0)*100)+'%');
+    }else if(cmd==='/model'){
+      toggleModelMenu();
+    }else if(cmd==='/mode'){
+      toggleMode();
+    }else if(cmd==='/perm'){
+      togglePerm();
+    }else{
+      localMsg('未知命令 `'+cmd+'`。输入 `/` 查看可用命令，或 `/help` 查看帮助。');
+    }
   }
   window.sendChat=function(){
     if(busy)return;
@@ -1710,17 +1774,8 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
     if(!text&&!pendingImages.length)return;
     // 斜杠命令：本地处理，不发给 AI
     if(text.charAt(0)==='/'){
-      var cmd=text.split(/\s+/)[0].toLowerCase();
-      if(cmd==='/help'){
-        localMsg('**可用命令**\n\n- `/help` 显示本帮助\n- `/clear` 清空当前对话\n- `/new` 新建对话（同 /clear）\n- `/status` 查看模型、模式与会话状态\n\n顶部可切换 Plan / Build 与模型；普通消息直接发送即可。');
-      }else if(cmd==='/clear'||cmd==='/new'){
-        clearChat();
-      }else if(cmd==='/status'){
-        var lab=document.getElementById('model-label');
-        localMsg('**状态**\n\n- 选择模型：'+selectedModel+'\n- 当前显示：'+(lab?lab.textContent.trim():'未知')+'\n- 模式：'+(chatMode==='plan'?'Plan（只读规划）':'Build（直接执行）')+'\n- 权限：'+(permMode==='approve'?'审批':'宽松')+'\n- 会话：'+(curSid||'draft')+'\n- 消息数：'+msgs.length+'\n- 当前运行中：'+(busy?'是':'否'));
-      }else{
-        localMsg('未知命令 `'+cmd+'`。输入 `/help` 查看可用命令。');
-      }
+      hideCmdPop();
+      runSlashCommand(text);
       input.value='';autoGrow();input.focus();return;
     }
     var imgs=pendingImages.slice();
@@ -1730,7 +1785,7 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
     setBusy(true);
     uploadImages().then(function(ids){
       uploadedIds=ids;
-      input.value='';autoGrow();input.focus();hideMention();
+      input.value='';autoGrow();input.focus();hideMention();hideCmdPop();
       clearPreviews();
       return resolveRefs(text||'（请分析这些附件）');
     }).then(function(fullPrompt){
@@ -1744,7 +1799,7 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
     var b=document.getElementById('stop');if(b)b.textContent='停止中';
   };
 
-  function sendPrompt(text,isRegen,imageIds,attachList,branchOpts){
+  function sendPrompt(text,isRegen,imageIds,attachList,branchOpts,opt){
     if(!isRegen){
       var ui=msgs.length;
       var userRec={role:'user',text:text,ts:Date.now(),attachments:(imageIds&&imageIds.length)||0};
@@ -1898,7 +1953,8 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
         activePlanHead=null;
       }
       if(streamRAF){cancelAnimationFrame(streamRAF);streamRAF=0;}
-      body.innerHTML=got?mdRender(raw):'（无回复）';
+      body.innerHTML=got?mdRender(raw):((opt&&opt.compact&&!sawError)
+        ?'✓ 上下文已压缩，历史消息仍保留在界面上，可继续对话。':'（无回复）');
       streamNode=null;
       var th=bubble.querySelector('.think-step');if(th)th.open=false;
       // 分支请求失败时恢复原分支，避免后续消息错接到旧会话
@@ -2433,7 +2489,57 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
     if(m){mentionQuery=m[1];clearTimeout(mentionTimer);mentionTimer=setTimeout(function(){showMentionOptions(mentionQuery);},220);}
     else hideMention();
   });
-  input.addEventListener('blur',function(){setTimeout(hideMention,180);});
+  // ---------- / 斜杠命令补全 ----------
+  var cmdPop=document.getElementById('cmd-pop'),cmdMatches=[],cmdIdx=0,cmdOpen=false,cmdStart=-1;
+  function hideCmdPop(){cmdOpen=false;cmdMatches=[];cmdIdx=0;cmdStart=-1;cmdPop.classList.remove('on');}
+  function renderCmdPop(q){
+    cmdMatches=COMMANDS.filter(function(c){return c.name.indexOf(q)===0||c.desc.indexOf(q)>=0;});
+    if(!cmdMatches.length){hideCmdPop();return;}
+    cmdIdx=0;
+    cmdPop.innerHTML='';
+    cmdMatches.forEach(function(c,i){
+      var b=document.createElement('button');b.type='button';b.className='cmd-opt'+(i===0?' active':'');
+      b.innerHTML='<span class="cmd-name">/'+escHtml(c.name)+'</span><span class="cmd-desc">'+escHtml(c.desc)+'</span>'+
+        (c.hint?'<span class="cmd-hint">'+escHtml(c.hint)+'</span>':'');
+      b.onclick=function(){hideCmdPop();input.value='';autoGrow();input.focus();runSlashCommand('/'+c.name);};
+      cmdPop.appendChild(b);
+    });
+    var foot=document.createElement('div');foot.className='cmd-foot';
+    foot.textContent='↑↓ 选择 · Enter / Tab 补全 · 点击执行 · Esc 关闭';
+    cmdPop.appendChild(foot);
+    cmdOpen=true;cmdPop.classList.add('on');
+  }
+  function acceptCmd(i){
+    var c=cmdMatches[i];if(!c)return;
+    var pos=input.selectionStart,pre=input.value.slice(0,pos);
+    input.value=pre.slice(0,cmdStart)+'/'+c.name+' '+input.value.slice(pos);
+    var caret=cmdStart+c.name.length+2;
+    input.setSelectionRange(caret,caret);
+    hideCmdPop();input.focus();autoGrow();
+  }
+  function paintCmdActive(){
+    var opts=cmdPop.querySelectorAll('.cmd-opt');
+    for(var i=0;i<opts.length;i++)opts[i].classList.toggle('active',i===cmdIdx);
+    if(opts[cmdIdx]&&opts[cmdIdx].scrollIntoView)opts[cmdIdx].scrollIntoView({block:'nearest'});
+  }
+  function handleCmdKey(e){
+    if(!cmdOpen)return false;
+    if(e.key==='ArrowDown'){e.preventDefault();cmdIdx=(cmdIdx+1)%cmdMatches.length;paintCmdActive();return true;}
+    if(e.key==='ArrowUp'){e.preventDefault();cmdIdx=(cmdIdx-1+cmdMatches.length)%cmdMatches.length;paintCmdActive();return true;}
+    if(e.key==='Enter'||e.key==='Tab'){
+      if(e.isComposing||composing)return false;
+      e.preventDefault();acceptCmd(cmdIdx);return true;
+    }
+    if(e.key==='Escape'){e.preventDefault();hideCmdPop();return true;}
+    return false;
+  }
+  input.addEventListener('input',function(){
+    var pos=input.selectionStart,pre=input.value.slice(0,pos);
+    var m=pre.match(/(?:^|\s)\/([a-zA-Z0-9_:-]*)$/);
+    if(m&&!composing){cmdStart=pos-m[1].length-1;renderCmdPop(m[1].toLowerCase());}
+    else hideCmdPop();
+  });
+  input.addEventListener('blur',function(){setTimeout(function(){hideMention();hideCmdPop();},180);});
   function resolveRefs(text){
     var found=[],seen={},re=/(?:^|\s)@([\w./-]+\.[A-Za-z0-9]{1,8})/g,m;
     while((m=re.exec(text))&&found.length<3){

@@ -338,6 +338,8 @@ async def main():
         print("ERROR:" + json.dumps({"message": "bad payload: %s" % exc}, ensure_ascii=False), flush=True)
         return
     prompt = (payload.get("prompt") or "").strip()
+    # /compact 由 CLI 直接对当前 resume 会话执行压缩，不能切模型重试（会丢会话上下文）
+    is_compact = prompt.startswith("/compact") or prompt.startswith("/总结")
     resume = payload.get("session_id") or None
     fork_session = bool(payload.get("fork_session")) and bool(resume)
     perm_mode = payload.get("perm_mode") or "bypass"
@@ -349,7 +351,7 @@ async def main():
     wanted = (payload.get("model") or "").strip()
     if wanted not in AVAILABLE_MODELS:
         wanted = DEFAULT_MODEL
-    models = [wanted] + [m for m in FALLBACK_MODELS if m != wanted]
+    models = [wanted] if is_compact else [wanted] + [m for m in FALLBACK_MODELS if m != wanted]
     if not prompt:
         print("ERROR:" + json.dumps({"message": "empty prompt"}, ensure_ascii=False), flush=True)
         return
