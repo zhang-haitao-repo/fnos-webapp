@@ -91,7 +91,28 @@ def load_auto_compact_window():
 
 AI_PY = os.path.join(DATA_DIR, "codebuddy-venv", "bin", "python")
 AI_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ai_worker.py")
-AI_SEMAPHORE = threading.Semaphore(1)
+try:
+    AI_MAX_CONCURRENT = max(1, min(4, int(os.environ.get("AI_MAX_CONCURRENT", "2"))))
+except ValueError:
+    AI_MAX_CONCURRENT = 2
+AI_SEMAPHORE = threading.Semaphore(AI_MAX_CONCURRENT)
+# 同一会话串行（防消息乱序），不同会话可并行；_AI_RUNNING 记录运行中任务供状态查询
+_AI_SESSION_LOCKS = {}
+_AI_SESSION_LOCKS_GUARD = threading.Lock()
+_AI_RUNNING = {}
+_AI_RUNNING_GUARD = threading.Lock()
+
+
+def _ai_session_lock(uid, sid):
+    key = (uid, sid or "draft")
+    with _AI_SESSION_LOCKS_GUARD:
+        return _AI_SESSION_LOCKS.setdefault(key, threading.Lock())
+
+
+def running_ai_tasks(uid=None):
+    with _AI_RUNNING_GUARD:
+        items = list(_AI_RUNNING.values())
+    return [dict(x) for x in items if uid is None or x.get("uid") == uid]
 AI_TIMEOUT = 600          # 长任务上限 10 分钟，避免被过早截断
 AI_QUEUE_TIMEOUT = 150          # 排队等待上限（秒）
 AI_SSE_PING = 15                # SSE 心跳间隔，防止代理静默断流
@@ -895,7 +916,9 @@ class H(BaseHTTPRequestHandler):
                               "default_context_window": DEFAULT_CTX_WINDOW,
                               "auto_compact_window": load_auto_compact_window(),
                               "auto_compact_pct": AUTO_COMPACT_PCT,
-                              "busy": AI_SEMAPHORE._value == 0,
+                              "busy": len(running_ai_tasks()) >= AI_MAX_CONCURRENT,
+                              "running": len(running_ai_tasks()),
+                              "max_concurrent": AI_MAX_CONCURRENT,
                               "queue_timeout": AI_QUEUE_TIMEOUT})
         if u.path == "/api/ai/chats":
             if not user or not is_admin(user):
@@ -1217,30 +1240,63 @@ class H(BaseHTTPRequestHandler):
         record_ai_use(user["id"])
         applog.log_ai(user["email"], prompt, ok=True, detail="request")
         self.sse_start()
-        # 排队等待：先发 queued 事件，前端显示排队态；客户端断开可立即退出
-        acquired = AI_SEMAPHORE.acquire(blocking=False)
-        if not acquired:
-            self.sse({"type": "queued", "message": "排队中，等待前一个任务完成…"})
-            deadline = time.time() + AI_QUEUE_TIMEOUT
-            while time.time() < deadline:
-                if getattr(self, "_sse_broken", False):
-                    return
-                acquired = AI_SEMAPHORE.acquire(timeout=1)
-                if acquired:
-                    break
-            if not acquired:
-                applog.log_ai(user["email"], prompt, ok=False, detail="busy-429")
-                self.sse({"type": "error", "message": "AI 排队超时，请稍后重试", "code": "BUSY"})
-                self.sse({"type": "done"})
-                return
         proc = None
         timer = None
         req_id = None
+        session_lock = None
+        session_acquired = False
+        acquired = False
         try:
             uid = user["id"]
             # 分叉到较早轮次时 force_new=True：不 resume 旧会话，由 SDK 生成新 UUID
             force_new = bool(data.get("forceNew"))
-            sid = None if force_new else get_ai_session(uid)
+            # 多标签并行：请求显式带 sid，同一会话串行、不同会话并行；
+            # local- 开头表示尚未落库的新标签，不 resume 也不覆盖服务端 active
+            req_sid = data.get("sid")
+            if not isinstance(req_sid, str) or len(req_sid) > 100:
+                req_sid = None
+            sid = None
+            if not force_new:
+                if req_sid and req_sid.startswith("local-"):
+                    sid = None
+                elif req_sid:
+                    with db() as c:
+                        owned = c.execute("SELECT 1 FROM ai_chats WHERE uid=? AND sid=?",
+                                          (uid, req_sid)).fetchone()
+                    sid = req_sid if owned else get_ai_session(uid)
+                else:
+                    sid = get_ai_session(uid)
+            # 先拿会话锁再拿并发槽，避免同会话排队请求白占全局并发额度
+            session_lock = _ai_session_lock(uid, sid or req_sid or "draft")
+            if not session_lock.acquire(blocking=False):
+                self.sse({"type": "queued", "message": "同一会话正在回复中，等待前一轮完成…"})
+                deadline = time.time() + AI_QUEUE_TIMEOUT
+                while time.time() < deadline:
+                    if getattr(self, "_sse_broken", False):
+                        return
+                    if session_lock.acquire(timeout=1):
+                        break
+                else:
+                    self.sse({"type": "error", "message": "会话排队超时，请稍后重试", "code": "BUSY"})
+                    self.sse({"type": "done"})
+                    return
+            session_acquired = True
+            # 全局并发上限排队；客户端断开可立即退出
+            acquired = AI_SEMAPHORE.acquire(blocking=False)
+            if not acquired:
+                self.sse({"type": "queued", "message": "排队中，等待空闲并发槽…"})
+                deadline = time.time() + AI_QUEUE_TIMEOUT
+                while time.time() < deadline:
+                    if getattr(self, "_sse_broken", False):
+                        return
+                    acquired = AI_SEMAPHORE.acquire(timeout=1)
+                    if acquired:
+                        break
+                if not acquired:
+                    applog.log_ai(user["email"], prompt, ok=False, detail="busy-429")
+                    self.sse({"type": "error", "message": "AI 排队超时，请稍后重试", "code": "BUSY"})
+                    self.sse({"type": "done"})
+                    return
             if sid:
                 touch_ai_chat(uid, sid)
             # 校验图片归属当前用户，防越权读取他人上传
@@ -1291,6 +1347,8 @@ class H(BaseHTTPRequestHandler):
                 self.sse({"type": "error", "message": "AI 服务启动失败: %s" % exc, "code": "AI_ERROR"})
                 self.sse({"type": "done"})
                 return
+            with _AI_RUNNING_GUARD:
+                _AI_RUNNING[req_id] = {"reqId": req_id, "uid": uid, "sid": sid}
             timer = threading.Timer(AI_TIMEOUT, lambda: _kill_proc_tree(proc))
             timer.daemon = True
             timer.start()
@@ -1439,8 +1497,13 @@ class H(BaseHTTPRequestHandler):
             if proc and proc.poll() is None:
                 _kill_proc_tree(proc)
             if req_id:
+                with _AI_RUNNING_GUARD:
+                    _AI_RUNNING.pop(req_id, None)
                 shutil.rmtree(os.path.join(AI_CTRL_DIR, req_id), ignore_errors=True)
-            AI_SEMAPHORE.release()
+            if acquired:
+                AI_SEMAPHORE.release()
+            if session_acquired and session_lock:
+                session_lock.release()
 
     def handle_shell(self, path, user):
         if not user:

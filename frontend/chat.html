@@ -30,6 +30,17 @@
 .model-opt.sel .mo-desc{color:rgba(127,216,164,.7)}
 .chat-layout{display:flex;gap:0;align-items:stretch;height:calc(100dvh - 150px);min-height:520px}
 .chat-card{flex:1;min-width:0;padding:0;overflow:hidden;display:flex;flex-direction:column}
+.chat-tabs{display:flex;gap:4px;align-items:center;padding:8px 10px 0;border-bottom:1px solid var(--line,rgba(255,255,255,.08));overflow-x:auto;flex-shrink:0;scrollbar-width:none}
+.chat-tabs::-webkit-scrollbar{display:none}
+.chat-tab{display:inline-flex;align-items:center;gap:6px;max-width:180px;padding:7px 10px;border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;background:transparent;color:var(--muted,#8b95a5);font-size:12px;cursor:pointer;white-space:nowrap;flex-shrink:0}
+.chat-tab:hover{color:var(--txt,#e6eaf0);background:var(--surface-2,#191d23)}
+.chat-tab.on{color:var(--txt,#e6eaf0);background:var(--surface,#13161b);border-color:var(--line,rgba(255,255,255,.08))}
+.chat-tab .t-dot{width:6px;height:6px;border-radius:50%;background:var(--state-ok,#7fd8a4);flex-shrink:0;animation:think 1.2s infinite}
+.chat-tab .t-name{overflow:hidden;text-overflow:ellipsis}
+.chat-tab .t-close{border:0;background:transparent;color:inherit;opacity:.6;font-size:14px;line-height:1;padding:0 2px;cursor:pointer}
+.chat-tab .t-close:hover{opacity:1;color:var(--state-error,#f87171)}
+.chat-tabs .t-add{border:1px dashed var(--line,rgba(255,255,255,.12));border-radius:6px;padding:4px 9px;margin-left:4px;color:var(--muted,#8b95a5);background:transparent;cursor:pointer;font-size:12px;flex-shrink:0}
+.chat-tabs .t-add:hover{color:var(--txt,#e6eaf0);border-color:var(--line-strong,rgba(255,255,255,.2))}
 .chat-log{flex:1;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:16px}
 .chat-log .msg{max-width:82%;padding:13px 16px;border-radius:12px;font-size:.9375rem;line-height:1.7;white-space:pre-wrap;word-break:break-word;display:block}
 .msg.user{align-self:flex-end;padding:0;background:transparent;border:0}
@@ -779,7 +790,10 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
       <div id="session-list" class="sd-list"><div class="session-empty">加载中…</div></div>
     </aside>
     <div class="card chat-card">
+      <div class="chat-tabs" id="chat-tabs"></div>
+      <div id="chat-panes" style="display:flex;flex-direction:column;flex:1;min-height:0">
       <div class="chat-log" id="log"><div class="msg ai"><span class="who">assistant</span>你好，我是你的私人助手。点击右上角模型标签可切换模型（混元 / DeepSeek / GLM / Kimi / MiniMax 等），当前模型不可用时会自动回退。有什么可以帮你？</div></div>
+      </div>
       <div class="chat-bar" style="position:relative">
         <input type="file" id="file" multiple hidden>
         <div class="mention-pop" id="mention-pop"></div>
@@ -878,6 +892,71 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
     }
   });
   var log=document.getElementById('log'),input=document.getElementById('input'),btn=document.getElementById('send'),busy=false;
+  // 多聊天标签：每个标签持有独立的会话状态与消息容器，后台 SSE 流不随切换中断
+  var tabs=[],activeTab=null,tabSeq=0;
+  function tabName(t){
+    var s=null;if(typeof sessions!=='undefined'&&sessions)for(var i=0;i<sessions.length;i++)if(sessions[i].sid===t.sid)s=sessions[i];
+    return (s&&s.name)||((t.sid==='draft'||String(t.sid).indexOf('local-')===0)?'新对话':String(t.sid).slice(0,8));
+  }
+  function renderTabs(){
+    var box=document.getElementById('chat-tabs');if(!box)return;
+    box.innerHTML='';
+    tabs.forEach(function(t){
+      var b=document.createElement('div');b.className='chat-tab'+(t===activeTab?' on':'');
+      if(t.running){var dot=document.createElement('span');dot.className='t-dot';b.appendChild(dot);}
+      var nm=document.createElement('span');nm.className='t-name';nm.textContent=tabName(t);b.appendChild(nm);
+      var x=document.createElement('button');x.type='button';x.className='t-close';x.textContent='×';x.title='关闭标签';
+      x.onclick=function(e){e.stopPropagation();closeTab(t);};b.appendChild(x);
+      b.onclick=function(){activateTab(t);};
+      box.appendChild(b);
+    });
+    var add=document.createElement('button');add.type='button';add.className='t-add';add.textContent='＋ 新聊天';
+    add.title='打开一个新聊天标签';add.onclick=function(){openNewTab();};box.appendChild(add);
+  }
+  function saveActiveTab(){
+    if(!activeTab)return;
+    activeTab.msgs=msgs;activeTab.ctxTotals=ctxTotals;activeTab.sid=curSid;
+    activeTab.running=busy;activeTab.abortCtrl=abortCtrl;
+  }
+  function syncTabFromGlobals(){
+    if(!activeTab)return;
+    activeTab.sid=curSid;activeTab.msgs=msgs;activeTab.ctxTotals=ctxTotals;
+    renderTabs();
+  }
+  function activateTab(t){
+    if(!t||activeTab===t)return;
+    saveActiveTab();
+    if(activeTab&&activeTab.el)activeTab.el.style.display='none';
+    activeTab=t;log=t.el;log.style.display='';
+    msgs=t.msgs;ctxTotals=t.ctxTotals;curSid=t.sid;busy=t.running;abortCtrl=t.abortCtrl;
+    updateSendState();updateCtxBar();renderTabs();renderSessions();
+  }
+  function openNewTab(sid){
+    var el=document.createElement('div');el.className='chat-log';el.style.display='none';
+    document.getElementById('chat-panes').appendChild(el);
+    var t={id:++tabSeq,sid:sid||('local-'+Math.random().toString(16).slice(2,18)),
+      el:el,msgs:[],ctxTotals:{tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0,v:2},
+      running:false,abortCtrl:null,status:''};
+    tabs.push(t);activateTab(t);renderHistory();showEmptyHint();updateCtxBar();
+    return t;
+  }
+  function closeTab(t){
+    if(tabs.length<=1){showToast('至少保留一个聊天标签');return;}
+    if(t.running){showToast('该聊天正在回复中，请先停止');return;}
+    saveActiveTab();
+    var idx=tabs.indexOf(t);if(idx<0)return;
+    tabs.splice(idx,1);
+    if(t.el&&t.el.parentNode)t.el.parentNode.removeChild(t.el);
+    if(activeTab===t)activateTab(tabs[Math.min(idx,tabs.length-1)]);
+    else renderTabs();
+  }
+  function updateSendState(){
+    btn.disabled=!!busy;btn.textContent=busy?'处理中':'发送';
+    var bar=document.querySelector('.chat-bar');if(bar)bar.classList.toggle('busy',!!busy);
+    document.getElementById('stop').classList.toggle('on',!!busy);
+    if(!busy){var sb=document.getElementById('stop');if(sb)sb.textContent='停止';}
+    renderTabs();
+  }
   var fileInput=document.getElementById('file'),previews=document.getElementById('previews'),pendingImages=[];
   var attachMenu=document.getElementById('attach-menu'),dropHint=document.getElementById('drop-hint');
   var sidePanel=document.getElementById('side-panel'),sideBody=document.getElementById('side-body');
@@ -1038,9 +1117,10 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
     var b=document.getElementById('jump-bottom');
     if(b)b.classList.toggle('on',!nearBottom());
   }
-  function scroll(force){
-    if(force||followBottom)log.scrollTop=log.scrollHeight;
-    updateJump();
+  function scroll(force,el){
+    var box=el||log;
+    if(force||followBottom)box.scrollTop=box.scrollHeight;
+    if(!el||el===log)updateJump();
   }
   log.addEventListener('scroll',function(){
     if(!nearBottom())followBottom=false;
@@ -1231,12 +1311,12 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
   });
   function fmtSize(n){return n<1024?n+' B':(n/1024).toFixed(1)+' KB';}
   function setBusy(v){
-    busy=v;btn.disabled=v;btn.textContent=v?'处理中':'发送';input.disabled=v;
-    var bar=document.querySelector('.chat-bar');if(bar)bar.classList.toggle('busy',v);
-    document.getElementById('stop').classList.toggle('on',v);
-    if(!v){activeBubble=null;abortCtrl=null;streamNode=null;if(streamRAF){cancelAnimationFrame(streamRAF);streamRAF=0;}
-      var stopBtn=document.getElementById('stop');if(stopBtn)stopBtn.textContent='停止';
-      if(pendingSwitch){var next=pendingSwitch;pendingSwitch=null;setTimeout(function(){switchSession(next);},0);}}
+    busy=v;
+    if(activeTab)activeTab.running=v;
+    updateSendState();
+    if(!v){activeBubble=null;abortCtrl=null;streamNode=null;
+      if(activeTab)activeTab.abortCtrl=null;
+      if(streamRAF){cancelAnimationFrame(streamRAF);streamRAF=0;}}
   }
 
   // P1-2: 工具 UI —— 状态标签、进度、折叠（完成默认收起，错误默认展开）、diff 着色
@@ -1330,7 +1410,9 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
   // ---------- 对话历史（localStorage 缓存 + 服务端持久化） ----------
   // 历史 key 用后端 ai_chats 的 sid（等于 SDK 真实 UUID）；无 sid 的临时会话用 'draft'。
   var msgs=[],abortCtrl=null,activeBubble=null,curSid='draft',sessions=[],ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0,v:2};
-  var permMode='bypass',branchInfo=null,syncTimer=null,streamNode=null,streamRAF=0,pendingSwitch=null,activePlanHead=null;
+  var permMode='bypass',branchInfo=null,syncTimers={},streamNode=null,streamRAF=0,activePlanHead=null;
+  activeTab={id:++tabSeq,sid:curSid,el:log,msgs:msgs,ctxTotals:ctxTotals,running:false,abortCtrl:null,status:''};
+  tabs.push(activeTab);renderTabs();
   function histKey(sid){return 'chat_history_v2_'+(sid||'draft');}
   function ctxKey(sid){return 'chat_ctx_v3_'+(sid||'draft');}
   function loadMsgs(sid){try{return JSON.parse(localStorage.getItem(histKey(sid))||'[]');}catch(e){return [];}}
@@ -1376,32 +1458,36 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
     u=u||{};var inp=turnInputTokens(u);
     return inp?Math.min(1,(u.cache_read_input_tokens||0)/inp):0;
   }
-  function saveCtx(){
-    ctxTotals.v=2;try{localStorage.setItem(ctxKey(curSid),JSON.stringify(ctxTotals));}catch(e){}
-    if(curSid!=='draft')fetch('/api/ai/chats/usage',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({sid:curSid,tokens:ctxTotals.tok,cost:ctxTotals.cost})}).catch(function(){});
-    updateCtxBar();
+  function isLocalSid(sid){return !sid||sid==='draft'||String(sid).indexOf('local-')===0;}
+  function saveCtx(tab){
+    var t=tab||activeTab,sid=t?t.sid:curSid,ctx=t?t.ctxTotals:ctxTotals;
+    ctx.v=2;try{localStorage.setItem(ctxKey(sid),JSON.stringify(ctx));}catch(e){}
+    if(!isLocalSid(sid))fetch('/api/ai/chats/usage',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({sid:sid,tokens:ctx.tok,cost:ctx.cost})}).catch(function(){});
+    if(!tab||tab===activeTab)updateCtxBar();
   }
-  function syncToServer(){
-    if(curSid==='draft'||!msgs.length)return;
-    clearTimeout(syncTimer);
-    syncTimer=setTimeout(function(){
-      var sid=curSid,payload=msgs.slice(-200).map(function(m){
-        var o={role:m.role,text:m.text,ts:m.ts};
-        if(m.usage)o.usage=m.usage;
-        if(m.cost)o.cost=m.cost;
-        if(m.model)o.model=m.model;
-        if(m.ttfb)o.ttfb=m.ttfb;
-        if(m.attachments)o.attachments=m.attachments;
+  function syncToServer(tab){
+    var t=tab||activeTab,sid=t?t.sid:curSid,m=t?t.msgs:msgs;
+    if(isLocalSid(sid)||!m.length)return;
+    clearTimeout(syncTimers[sid]);
+    syncTimers[sid]=setTimeout(function(){
+      var payload=m.slice(-200).map(function(x){
+        var o={role:x.role,text:x.text,ts:x.ts};
+        if(x.usage)o.usage=x.usage;
+        if(x.cost)o.cost=x.cost;
+        if(x.model)o.model=x.model;
+        if(x.ttfb)o.ttfb=x.ttfb;
+        if(x.attachments)o.attachments=x.attachments;
         return o;
       });
       fetch('/api/ai/chats/sync',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({sid:sid,messages:payload})}).catch(function(){});
     },400);
   }
-  function saveMsgs(){
-    try{localStorage.setItem(histKey(curSid),JSON.stringify(msgs.slice(-100)));}catch(e){}
-    syncToServer();
+  function saveMsgs(tab){
+    var t=tab||activeTab,sid=t?t.sid:curSid,m=t?t.msgs:msgs;
+    try{localStorage.setItem(histKey(sid),JSON.stringify(m.slice(-100)));}catch(e){}
+    syncToServer(tab);
   }
   function stamp(ts){return new Date(ts||Date.now()).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});}
 
@@ -1596,10 +1682,11 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
   // 开启新对话：清掉后端 active session，让 SDK 下次生成新 UUID；本地切到 draft 桶。
   window.clearChat=function(){newSession();};
   window.newSession=function(){
-    if(busy)return;
+    if(busy){openNewTab();closeMobileSessions();return;}
     fetch('/api/ai/chats/new',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(){
       curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0,v:2};try{localStorage.removeItem(histKey('draft'));localStorage.removeItem(ctxKey('draft'));}catch(e){}
-      updateCtxBar();branchInfo=null;
+      if(activeTab){activeTab.sid=curSid;activeTab.msgs=msgs;activeTab.ctxTotals=ctxTotals;}
+      updateCtxBar();branchInfo=null;renderTabs();
       log.innerHTML='';clearPreviews();
       followBottom=true;showEmptyHint();scroll(true);
       loadSessions();closeMobileSessions();
@@ -1681,9 +1768,14 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
       }
       saveMsgs();
     }
+    var myTab=activeTab,myLog=log;
+    function finishBusy(){
+      if(activeTab===myTab)setBusy(false);
+      else{myTab.running=false;myTab.abortCtrl=null;renderTabs();}
+    }
     setBusy(true);
     markSessionStatus('waiting');
-    followBottom=true;scroll(true);
+    followBottom=true;scroll(true,myLog);
     var aiIdx=msgs.length;
     var bubble=addMessage('ai','',Date.now(),false,aiIdx);
     activeBubble=bubble;
@@ -1702,7 +1794,7 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
       if(streamNode&&!body.querySelector('.cursor-blink')){
         var cur=document.createElement('span');cur.className='cursor-blink';body.appendChild(cur);
       }
-      scroll();
+      scroll(false,myLog);
     }
     function appendText(s){
       if(!got){got=true;body.innerHTML='';streamNode=document.createTextNode('');body.appendChild(streamNode);
@@ -1714,15 +1806,16 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
     modelFallback=false;applyModelLabel();applyModeLabel();
     var reqId=Math.random().toString(16).slice(2,18);
     var payload={prompt:text,imageIds:imageIds||[],model:selectedModel,mode:chatMode,
-      permMode:permMode,reqId:reqId};
+      permMode:permMode,reqId:reqId,sid:myTab.sid};
     if(branchOpts){
       payload.forceNew=!!branchOpts.forceNew;
       payload.forkSession=!!branchOpts.forkSession;
       payload.parentSid=branchOpts.parentSid||null;
       payload.prefix=branchOpts.prefix||[];
     }
-    abortCtrl=new AbortController();
-    fetch('/api/ai/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:abortCtrl.signal}).then(function(res){
+    var ctrl=new AbortController();
+    abortCtrl=ctrl;myTab.abortCtrl=ctrl;
+    fetch('/api/ai/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal}).then(function(res){
       if(!res.ok){return res.json().catch(function(){return {};}).then(function(d){throw new Error(d.error||('HTTP '+res.status));});}
       var reader=res.body.getReader(),dec=new TextDecoder(),buf='';
       function pump(){return reader.read().then(function(r){
@@ -1746,7 +1839,7 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
               bubble.insertBefore(det,body);
             }
             thinkNode.textContent=thinkText.slice(-4000);
-            scroll();
+            scroll(false,myLog);
           }
           else if(d.type==='tool'){
             addTool(bubble,'tool',d.name,{input:d.input});
@@ -1775,12 +1868,13 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
             // 仅当实际模型与用户选择不一致时标记回退（fallback 事件已标记）
             if(d.model&&d.model!==selectedModel){modelFallback=true;applyModelLabel();}
             // 首次 RESULT 回写真实 UUID：把 draft 历史迁移到该 sid 桶
-            if(!d.is_error&&curSid==='draft'&&d.session_id){
-              var draft=loadMsgs('draft');
-              curSid=d.session_id;
-              if(draft.length&&!loadMsgs(curSid).length){try{localStorage.setItem(histKey(curSid),JSON.stringify(draft));}catch(e){}}
-              localStorage.removeItem(histKey('draft'));
-              loadSessions();
+            if(!d.is_error&&isLocalSid(myTab.sid)&&d.session_id){
+              var oldSid=myTab.sid,draft=loadMsgs(oldSid);
+              myTab.sid=d.session_id;
+              if(activeTab===myTab)curSid=d.session_id;
+              if(draft.length&&!loadMsgs(d.session_id).length){try{localStorage.setItem(histKey(d.session_id),JSON.stringify(draft));}catch(e){}}
+              try{localStorage.removeItem(histKey(oldSid));}catch(e){}
+              loadSessions();renderTabs();
             }
             if(!d.is_error){runMeta=d;}
             else{
@@ -1788,7 +1882,7 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
               appendText((got?'\n\n':'')+'[调用失败] '+(d.errors||[]).join('; ')+'（可点下方「重试」）');
             }
           }
-          else if(d.type==='done'){setBusy(false);}
+          else if(d.type==='done'){finishBusy();}
         }
         return pump();
       });}
@@ -1798,7 +1892,7 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
       appendText((raw?'\n\n':'')+(e.name==='AbortError'?'[已停止]':'[错误] '+e.message));
     }).then(function(){
       try{
-      if(activePlanHead){
+      if(activePlanHead&&activeTab===myTab){
         activePlanHead.innerHTML=iconSvg(sawError?'circle-alert':'circle-check')+(sawError?' 计划执行失败，可补充说明后重试':' 计划已执行完成');
         activePlanHead.style.color=sawError?'var(--state-error)':'var(--state-ok)';
         activePlanHead=null;
@@ -1808,39 +1902,39 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
       streamNode=null;
       var th=bubble.querySelector('.think-step');if(th)th.open=false;
       // 分支请求失败时恢复原分支，避免后续消息错接到旧会话
-      if(branchInfo&&sawError&&runMeta===null){
+      if(branchInfo&&sawError&&runMeta===null&&activeTab===myTab){
         curSid=branchInfo.oldSid;msgs=branchInfo.oldMsgs;branchInfo=null;
         renderHistory();markSessionStatus('');
         setBusy(false);input.focus();return;
       }
       if(branchInfo&&!sawError)branchInfo=null;
-      var rec={role:'assistant',text:raw,ts:Date.now()};
+      var rec={role:'assistant',text:raw,ts:Date.now()},ctx=myTab.ctxTotals;
       if(runMeta){
-        var u=runMeta.usage||{},d=usageDelta(u,ctxTotals.lastUsage);
+        var u=runMeta.usage||{},d=usageDelta(u,ctx.lastUsage);
         var inp=d.input_tokens+d.cache_read_input_tokens+d.cache_creation_input_tokens;
         var tok=inp+d.output_tokens;
         if(inp||d.output_tokens){
-          ctxTotals.lastUsage=usageSnap(u);
-          ctxTotals.cur=inp;ctxTotals.hit=inp?d.cache_read_input_tokens/inp:0;
-          ctxTotals.cached=d.cache_read_input_tokens;
-          ctxTotals.tok+=tok;
-          var cost=Number(runMeta.total_cost_usd||0),pc=Number(ctxTotals.lastCost||0);
-          ctxTotals.cost+=cost>=pc?cost-pc:cost;ctxTotals.lastCost=cost;
-          saveCtx();
+          ctx.lastUsage=usageSnap(u);
+          ctx.cur=inp;ctx.hit=inp?d.cache_read_input_tokens/inp:0;
+          ctx.cached=d.cache_read_input_tokens;
+          ctx.tok+=tok;
+          var cost=Number(runMeta.total_cost_usd||0),pc=Number(ctx.lastCost||0);
+          ctx.cost+=cost>=pc?cost-pc:cost;ctx.lastCost=cost;
+          saveCtx(myTab);
         }
         rec.usage=d;rec.cost=runMeta.total_cost_usd;rec.model=runMeta.model;
         rec.duration_ms=runMeta.duration_ms;rec.ttfb=ttfbMs;rec.toolCount=bubble._runStats.started;
         attachMeta(bubble,rec);
       }
-      msgs.push(rec);
-      saveMsgs();makeActions(bubble,raw,aiIdx);
-      markSessionStatus(sawError?'failed':'');
+      myTab.msgs.push(rec);
+      saveMsgs(myTab);makeActions(bubble,raw,aiIdx);
+      if(activeTab===myTab)markSessionStatus(sawError?'failed':'');
       groupToolSteps(bubble);
-      scroll();input.focus();
+      scroll(false,myLog);if(activeTab===myTab)input.focus();
       }catch(err){
         console.error('chat finish error:',err);
         showToast('对话收尾异常：'+(err&&err.message||err),true);
-      }finally{setBusy(false);}
+      }finally{finishBusy();}
     });
   }
 
@@ -1862,7 +1956,7 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
     allow.onclick=function(){decide(true);};deny.onclick=function(){decide(false);};
     acts.appendChild(allow);acts.appendChild(deny);
     card.appendChild(head);card.appendChild(pre);card.appendChild(acts);
-    bubble.appendChild(card);scroll();
+    bubble.appendChild(card);scroll(false,bubble.closest('.chat-log'));
   }
 
   function renderPlanCard(bubble,d,reqId){
@@ -1887,12 +1981,12 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
       }else{
         head.textContent='已拒绝计划，可补充要求后重新规划';head.style.color='var(--state-error)';
       }
-      scroll();
+      scroll(false,bubble.closest('.chat-log'));
     }
     allow.onclick=function(){decide(true);};deny.onclick=function(){decide(false);};
     acts.appendChild(allow);acts.appendChild(deny);
     card.appendChild(head);card.appendChild(pre);card.appendChild(acts);
-    bubble.appendChild(card);scroll();
+    bubble.appendChild(card);scroll(false,bubble.closest('.chat-log'));
   }
   function executePlan(){
     if(busy)return;
@@ -1951,7 +2045,7 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
       items.forEach(function(s){s.buttons.forEach(function(x){x.b.disabled=true;});s.custom.disabled=true;});
       fetch('/api/ai/question',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify(body)}).catch(function(){});
-      acts.innerHTML='';acts.appendChild(hint);scroll();
+      acts.innerHTML='';acts.appendChild(hint);scroll(false,bubble.closest('.chat-log'));
     }
     submit.onclick=function(){
       var answers={},ok=false;
@@ -1971,7 +2065,7 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
       finish({reqId:d.reqId,cancel:true});
     };
     acts.appendChild(submit);acts.appendChild(skip);acts.appendChild(hint);
-    card.appendChild(acts);bubble.appendChild(card);scroll();
+    card.appendChild(acts);bubble.appendChild(card);scroll(false,bubble.closest('.chat-log'));
   }
 
   function regen(idx){
@@ -2104,8 +2198,9 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
     log.appendChild(card);scroll(true);
   }
   function switchSession(s){
-    if(busy){pendingSwitch=s;showToast('AI 回复中，切换已排队：'+(s.name||'新对话'));return;}
-    if(s.sid===curSid){closeMobileSessions();return;}
+    for(var i=0;i<tabs.length;i++)if(tabs[i].sid===s.sid){activateTab(tabs[i]);closeMobileSessions();return;}
+    // 当前标签正在回复时，新开标签加载目标会话，不打断后台 SSE 流
+    if(busy){var nt=openNewTab();nt.el.innerHTML='<div class="msg ai"><span class="who">assistant</span>正在加载会话…</div>';switchSession(s);return;}
     log.innerHTML='<div class="msg ai"><span class="who">assistant</span>正在加载会话…</div>';
     // 先取消息再改 active：任一步失败都不会让后端 active 与前端 curSid 脱节
     apiFetch('/api/ai/chats/messages?sid='+encodeURIComponent(s.sid)).then(function(md){
@@ -2115,8 +2210,9 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
           var saved=(md&&md.messages&&md.messages.length)?md.messages:loadMsgs(s.sid);
           curSid=s.sid;msgs=saved;ctxTotals=recomputeCtxFromMsgs(saved);saveCtx();
           try{localStorage.setItem(histKey(curSid),JSON.stringify(msgs.slice(-100)));}catch(e){}
+          if(activeTab){activeTab.sid=curSid;activeTab.msgs=msgs;activeTab.ctxTotals=ctxTotals;}
           renderHistory();if(!msgs.length)showEmptyHint();
-          renderSessions();closeMobileSessions();
+          renderSessions();renderTabs();closeMobileSessions();
         });
     }).catch(function(e){
       showToast('切换会话失败：'+e.message,true);
@@ -2136,7 +2232,9 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
         try{localStorage.removeItem(histKey(s.sid));localStorage.removeItem(ctxKey(s.sid));}catch(e){}
         sessions=sessions.filter(function(x){return x.sid!==s.sid;});
         if(s.sid===curSid){curSid='draft';msgs=[];ctxTotals={tok:0,cost:0,cur:0,hit:0,cached:0,lastUsage:null,lastCost:0,v:2};log.innerHTML='';showEmptyHint();updateCtxBar();}
-        renderSessions();
+        tabs.forEach(function(t){if(t.sid===s.sid&&t!==activeTab)t.sid='local-'+Math.random().toString(16).slice(2,18);});
+        if(activeTab){activeTab.sid=curSid;activeTab.msgs=msgs;activeTab.ctxTotals=ctxTotals;}
+        renderSessions();renderTabs();
       }).catch(function(e){showToast('删除会话失败：'+e.message,true);});
   }
   // 点击侧栏外部只关闭移动端底部面板
@@ -2160,22 +2258,22 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
       }catch(e){}
       var local=loadMsgs(curSid);
       ctxTotals=recomputeCtxFromMsgs(local);
-      if(!active){msgs=local;if(local.length)renderHistory();else showEmptyHint();updateCtxBar();return;}
+      if(!active){msgs=local;ctxTotals=recomputeCtxFromMsgs(msgs);syncTabFromGlobals();if(local.length)renderHistory();else showEmptyHint();updateCtxBar();return;}
       return apiFetch('/api/ai/chats/messages?sid='+encodeURIComponent(curSid)).then(function(md){
         var server=(md&&md.messages)||[];
         if(server.length){
           msgs=server;
           try{localStorage.setItem(histKey(curSid),JSON.stringify(server.slice(-100)));}catch(e){}
         }else msgs=local;
-        ctxTotals=recomputeCtxFromMsgs(msgs);saveCtx();
+        ctxTotals=recomputeCtxFromMsgs(msgs);syncTabFromGlobals();saveCtx();
         renderHistory();if(!msgs.length)showEmptyHint();updateCtxBar();
       }).catch(function(e){
-        msgs=local;ctxTotals=recomputeCtxFromMsgs(msgs);saveCtx();renderHistory();if(!msgs.length)showEmptyHint();updateCtxBar();
+        msgs=local;ctxTotals=recomputeCtxFromMsgs(msgs);syncTabFromGlobals();saveCtx();renderHistory();if(!msgs.length)showEmptyHint();updateCtxBar();
         showToast('加载会话消息失败，已显示本地缓存：'+e.message,true);
       });
     }).catch(function(e){
       sessionsLoading=false;sessionsError=e.message||'网络异常';renderSessions();
-      var saved=loadMsgs('draft');if(saved.length){msgs=saved;renderHistory();}updateCtxBar();
+      var saved=loadMsgs('draft');if(saved.length){msgs=saved;renderHistory();}syncTabFromGlobals();updateCtxBar();
       showToast('会话列表加载失败：'+sessionsError,true);
     });
   })();
