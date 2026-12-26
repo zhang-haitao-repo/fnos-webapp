@@ -153,7 +153,7 @@ flowchart LR
 
 ### 3. 文件管理（右侧「文件」）
 
-目录树懒加载，默认以运行服务用户的家目录为根（当前代码写死为 `/home/zht`，见下方移植说明）。点击文件只读预览并可将选中文本填入输入框；聊天中的 `@` 引用与 Markdown 路径 chip 可点击直达预览，一键复制绝对路径。
+目录树懒加载，默认以运行服务用户的家目录为根（可用 `FNOS_HOME` 覆盖，见下方配置说明）。点击文件只读预览并可将选中文本填入输入框；聊天中的 `@` 引用与 Markdown 路径 chip 可点击直达预览，一键复制绝对路径。
 
 界面为扁平深色工作台风格，单一强调色 + 24×24 线性 SVG 图标集，桌面三栏 / 手机端单栏 + 底部抽屉。
 
@@ -283,16 +283,20 @@ tailscale funnel --bg --https=443 8080
 - 若飞牛「重定向 80 与 443 端口」占用了 443（nginx 302 → 5667），需先在飞牛 GUI 关闭该重定向，或改用 8443 备用端口
 - `scripts/ensure-funnel.sh` 已按上述路径写好，可配合 cron 定期检查并在重启后自动恢复 Funnel
 
-### 5. 移植到其他用户 / 目录需改的硬编码
+### 5. 配置与环境变量（可选）
 
-当前代码按作者飞牛环境写死了以下路径，换机器部署时请一并调整：
+所有路径默认按「项目目录 + 服务运行用户家目录」推导，克隆后无需修改源码即可运行；仅当与默认约定不同时设置环境变量（写入 systemd 的 `[Service]` 段即可）：
 
-| 文件 | 位置 | 说明 |
+| 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `backend/server.py` | `HOME_DIR` | 文件树根目录，当前为 `/home/zht` |
-| `frontend/chat.html` | `treeRoot` | 前端默认根目录，后端返回 `root` 后会覆盖 |
-| `backend/ai_worker.py` | `CLI` / `WORKDIR` / `MAIN_TOKEN` / `LOCAL_TOKEN` | CLI、工作目录与主/隔离 token 路径 |
-| `scripts/ensure-funnel.sh` | `TS` / `SOCK` / `LOG` | 飞牛 Tailscale 路径与守护日志 |
+| `FNOS_HOME` | 服务用户家目录（`~`） | 文件树根目录与只读预览范围 |
+| `FNOS_WORKDIR` | `~/codebuddy-work` | AI 工具默认工作目录 |
+| `CODEBUDDY_CLI` | `<项目>/data/codebuddy-home/.local/bin/codebuddy`，不存在时回退 PATH | CodeBuddy CLI 路径 |
+| `CODEBUDDY_MAIN_TOKEN` | `~/.local/share/CodeBuddyExtension/Data/Public/auth/Tencent-Cloud.coding-copilot.info` | 主会话 token 路径（worker 每次请求同步到隔离环境） |
+| `FNOS_ENDPOINT` | `zht.tail004eb5.ts.net` | 个人主页 `{{ENDPOINT}}` 与 Funnel 守护脚本的域名 |
+| `FNOS_TS` / `FNOS_TS_SOCK` / `FNOS_LOG` | 飞牛内置 Tailscale 路径与 `<项目>/logs/funnel-watchdog.log` | Funnel 守护脚本路径 |
+
+`frontend/index.html` 是作者的个人主页示例，部署时可直接替换；`/chat` 工作台不依赖其具体内容。
 
 ### 6. 登录使用
 
@@ -328,7 +332,7 @@ AI 工具与 Shell 均以运行服务的系统用户身份执行，全局同时�
 | 重启 NAS 后公网链接失效 | Funnel 配置未持久化；确认 `set --operator=zht` 已设置，并把 `ensure-funnel.sh` 加入 cron |
 | 收不到邮箱验证码 | 检查 `config.json` 的 SMTP 主机/端口/授权码，以及垃圾邮件；验证码 10 分钟有效 |
 | 长任务跑到 10 分钟被截断 | `backend/server.py` 中 `AI_TIMEOUT = 600` 为单次上限；可拆分任务或按需调大 |
-| 换了个系统用户部署，聊天一直 401 | 见[前置条件](#前置条件)与[移植说明](#5-移植到其他用户--目录需改的硬编码)：服务用户必须与 CodeBuddy 主会话用户一致 |
+| 换了个系统用户部署，聊天一直 401 | 见[前置条件](#前置条件)与[配置说明](#5-配置与环境变量可选)：服务用户必须与 CodeBuddy 主会话用户一致 |
 
 ## 技术栈
 

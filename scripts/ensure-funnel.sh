@@ -1,14 +1,16 @@
 #!/bin/bash
-# Keep the personal site reachable at https://zht.tail004eb5.ts.net/
+# Keep the site reachable via Tailscale Funnel.
 # Re-enables Tailscale Funnel on 443 if its config was lost (e.g. after a NAS reboot).
-# Runs as user zht via cron; the Tailscale socket is writable by this user.
+# Defaults match fnOS Tailscale paths; override via FNOS_* environment variables.
 
 set -u
 
-TS="/vol1/@appcenter/tailscale/bin/tailscale"
-SOCK="/vol1/@appdata/tailscale/tailscaled.sock"
-LOG="/home/zht/webapp/logs/funnel-watchdog.log"
-LOCK="/tmp/ensure-funnel.lock"
+TS="${FNOS_TS:-/vol1/@appcenter/tailscale/bin/tailscale}"
+SOCK="${FNOS_TS_SOCK:-/vol1/@appdata/tailscale/tailscaled.sock}"
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+LOG="${FNOS_LOG:-$ROOT/logs/funnel-watchdog.log}"
+ENDPOINT="${FNOS_ENDPOINT:-zht.tail004eb5.ts.net}"
+LOCK="/tmp/ensure-funnel-${ENDPOINT//[^a-zA-Z0-9.-]/_}.lock"
 
 # Avoid overlapping runs (e.g. @reboot + periodic job).
 exec 9>"$LOCK"
@@ -34,7 +36,7 @@ fi
 
 # Already configured? Nothing to do.
 if "$TS" --socket="$SOCK" funnel status 2>/dev/null \
-        | grep -qF 'https://zht.tail004eb5.ts.net (Funnel on)'; then
+        | grep -qF "https://${ENDPOINT} (Funnel on)"; then
     exit 0
 fi
 

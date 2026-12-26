@@ -42,7 +42,9 @@ AVAILABLE_MODELS = {
 # 支持从隔离环境 settings.json 读取覆盖，供前端按模型显示真实占用比例。
 DEFAULT_CTX_WINDOW = 1000000
 AUTO_COMPACT_PCT = 0.8          # 与 ai_worker.py 的 CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE 一致
-CLI_SETTINGS = "/home/zht/webapp/data/codebuddy-home/.codebuddy/settings.json"
+CLI_SETTINGS = os.path.join(DATA_DIR, "codebuddy-home", ".codebuddy", "settings.json")
+# 个人主页中 {{ENDPOINT}} 的替换值；部署时可覆盖
+SITE_ENDPOINT = os.environ.get("FNOS_ENDPOINT") or "zht.tail004eb5.ts.net"
 
 
 def _parse_window(v):
@@ -87,13 +89,14 @@ def load_auto_compact_window():
     return int(round(min(base, DEFAULT_CTX_WINDOW) * AUTO_COMPACT_PCT))
 
 
-AI_PY = "/home/zht/webapp/data/codebuddy-venv/bin/python"
+AI_PY = os.path.join(DATA_DIR, "codebuddy-venv", "bin", "python")
 AI_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ai_worker.py")
 AI_SEMAPHORE = threading.Semaphore(1)
 AI_TIMEOUT = 600          # 长任务上限 10 分钟，避免被过早截断
 AI_QUEUE_TIMEOUT = 150          # 排队等待上限（秒）
 AI_SSE_PING = 15                # SSE 心跳间隔，防止代理静默断流
-AI_WORKDIR = "/home/zht/codebuddy-work"
+AI_WORKDIR = os.path.abspath(os.path.expanduser(
+    os.environ.get("FNOS_WORKDIR") or os.path.join("~", "codebuddy-work")))
 AI_CTRL_DIR = os.path.join(DATA_DIR, "ai_ctrl")  # 工具审批请求/决策交换目录
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 UPLOAD_MAX = 10 * 1024 * 1024  # 单文件 10MB
@@ -109,8 +112,8 @@ UPLOAD_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 # 危险扩展名一律拒绝：不含 .html/.svg（同源可执行脚本，会构成存储型 XSS）
 UPLOAD_DENY = {".exe", ".sh", ".bash", ".bat", ".cmd", ".ps1", ".dll", ".so",
                ".bin", ".php", ".jsp", ".asp", ".pyc", ".jar", ".html", ".htm", ".svg"}
-# 文件栏浏览范围：zht 用户主目录
-HOME_DIR = "/home/zht"
+# 文件栏浏览范围：默认服务运行用户的家目录，可用 FNOS_HOME 覆盖
+HOME_DIR = os.path.abspath(os.path.expanduser(os.environ.get("FNOS_HOME") or "~"))
 # 交互式终端：持久 PTY 会话
 SHELL_IDLE = 30 * 60          # 空闲 30 分钟回收
 SHELL_BUFFER_CAP = 512 * 1024  # 单个会话输出缓冲上限
@@ -806,7 +809,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/" or u.path == "/index.html":
             try:
                 with open(INDEX_PATH, encoding="utf-8") as f:
-                    html = f.read()
+                    html = f.read().replace("{{ENDPOINT}}", SITE_ENDPOINT)
             except Exception:
                 html = "<h1>页面未找到</h1>"
             return self.send(200, html, "text/html; charset=utf-8")

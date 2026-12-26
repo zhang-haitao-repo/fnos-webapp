@@ -1096,7 +1096,7 @@ body.chat-page .tool-group .tool-step{margin:6px 8px;border-radius:6px}
     if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(flash).catch(fallback);
     else fallback();
   }
-  var treeRoot='/home/zht';
+  var treeRoot=''; // 由 /api/ai/files 返回的 root 覆盖
   function absPath(rel){return rel?treeRoot.replace(/\/+$/,'')+'/'+rel:treeRoot;}
   function copyButton(name,path){
     var b=document.createElement('button');b.type='button';b.className='tree-copy';

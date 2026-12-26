@@ -19,6 +19,11 @@ from codebuddy_agent_sdk import (
     query,
 )
 
+# 项目根目录与隔离环境目录（与 server.py 保持一致）
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.join(ROOT, "data")
+CODEBUDDY_HOME = os.path.join(DATA_DIR, "codebuddy-home")
+
 # CLI 支持的全部模型（来自 codebuddy --help），作为白名单。
 AVAILABLE_MODELS = [
     "hy4flash-free", "hy4flash", "hy4std",
@@ -31,13 +36,20 @@ AVAILABLE_MODELS = [
 DEFAULT_MODEL = "hy4flash-free"
 # 回退只在这两个兜底模型间进行，不遍历全部模型
 FALLBACK_MODELS = ["hy4flash-free", "hy4flash"]
-CLI = "/home/zht/webapp/data/codebuddy-home/.local/bin/codebuddy"
-WORKDIR = "/home/zht/codebuddy-work"
+_DEFAULT_CLI = os.path.join(CODEBUDDY_HOME, ".local", "bin", "codebuddy")
+CLI = (os.environ.get("CODEBUDDY_CLI")
+       or (_DEFAULT_CLI if os.path.isfile(_DEFAULT_CLI) else shutil.which("codebuddy") or _DEFAULT_CLI))
+WORKDIR = os.path.abspath(os.path.expanduser(
+    os.environ.get("FNOS_WORKDIR") or os.path.join("~", "codebuddy-work")))
 # 隔离环境的 token 会被 CLI 重写成普通文件（rename 覆盖，软链接会被冲掉），
 # 因此每次查询前从主会话同步一份最新的 token，避免隔离 token 过期导致 401。
-MAIN_TOKEN = "/home/zht/.local/share/CodeBuddyExtension/Data/Public/auth/Tencent-Cloud.coding-copilot.info"
-LOCAL_TOKEN = ("/home/zht/webapp/data/codebuddy-home/.local/share/"
-               "CodeBuddyExtension/Data/Public/auth/Tencent-Cloud.coding-copilot.info")
+MAIN_TOKEN = os.path.abspath(os.path.expanduser(
+    os.environ.get("CODEBUDDY_MAIN_TOKEN")
+    or os.path.join("~", ".local", "share", "CodeBuddyExtension", "Data",
+                    "Public", "auth", "Tencent-Cloud.coding-copilot.info")))
+LOCAL_TOKEN = os.path.join(CODEBUDDY_HOME, ".local", "share",
+                           "CodeBuddyExtension", "Data", "Public", "auth",
+                           "Tencent-Cloud.coding-copilot.info")
 
 # 命中这些关键词认为该错误可回退（免费模型限流/额度问题，而非鉴权或代码错误）
 RETRYABLE_HINTS = (
@@ -66,7 +78,7 @@ def is_retryable(err_text):
     return any(h in text for h in RETRYABLE_HINTS)
 
 
-PLANS_DIR = "/home/zht/webapp/data/codebuddy-home/.codebuddy/plans"
+PLANS_DIR = os.path.join(CODEBUDDY_HOME, ".codebuddy", "plans")
 
 
 def read_plan(tool_input, plan_ref):
@@ -218,7 +230,7 @@ async def attempt(model, prompt, resume, workdir, fork_session=False,
                                    auto_allow=auto_allow)
         if (approve or is_plan or auto_allow) else None,
         env={
-            "HOME": "/home/zht/webapp/data/codebuddy-home",
+            "HOME": CODEBUDDY_HOME,
             "CODEBUDDY_INTERNET_ENVIRONMENT": "internal",
             "CODEBUDDY_CODE_PATH": CLI,
             # 上下文到达模型窗口 80% 才触发自动压缩（默认 200k 过早）
